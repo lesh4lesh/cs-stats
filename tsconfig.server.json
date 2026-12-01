@@ -16,5 +16,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["server/**/*.ts", "src/types/stats.ts"]
+  "include": ["server/**/*.ts", "shared/**/*.ts", "src/types/stats.ts"]
 }

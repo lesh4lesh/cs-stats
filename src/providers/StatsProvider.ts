@@ -1,28 +1,14 @@
-import type { LiveMatch, MatchListItem, StatsSnapshot } from '../types/stats';
+import type { MatchMapStats, ScheduleSnapshot } from '../types/stats';
 
 /**
- * Pluggable data source for CS live stats.
- * Swap `MockStatsProvider` for a real feed implementation later —
- * do not invent an "official" API here.
+ * Pluggable data source for CS schedule + historical map stats.
+ * Swap MockStatsProvider for Liquipedia (or Faceit) without changing UI.
+ * Not a live round-by-round tick feed.
  */
 export interface StatsProvider {
-  /** One-shot snapshot (SSR / initial paint / tests). */
-  getSnapshot(): Promise<StatsSnapshot>;
+  /** Matches ongoing now + starting within the next ~2 days. */
+  getSchedule(): Promise<ScheduleSnapshot>;
 
-  /** List of matches available for the live board. */
-  listMatches(): Promise<MatchListItem[]>;
-
-  /** Full live match payload by id. */
-  getLiveMatch(matchId: string): Promise<LiveMatch | null>;
-
-  /**
-   * Subscribe to live updates for a match.
-   * Returns an unsubscribe function.
-   * Implementations may poll, use WebSocket, SSE, etc.
-   */
-  subscribeLiveMatch(
-    matchId: string,
-    onUpdate: (match: LiveMatch) => void,
-    onError?: (error: Error) => void,
-  ): () => void;
+  /** Historical / recent map form for both teams (and players) in a match. */
+  getMatchMapStats(matchId: string): Promise<MatchMapStats | null>;
 }
