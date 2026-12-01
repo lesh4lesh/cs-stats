@@ -1,5 +1,4 @@
 import type { LiveMatch, MatchListItem, StatsSnapshot } from '../types/stats';
-import type { StatsProvider } from './StatsProvider';
 
 export interface GotvMatchMeta {
   delayHintSec: number;
@@ -14,10 +13,10 @@ interface MatchPayload {
 }
 
 /**
- * Client adapter that reads the local GOTV ingest worker over HTTP/SSE.
- * Does not parse demos in the browser — that stays on the Node worker.
+ * Legacy client adapter for the GOTV ingest worker (HTTP/SSE).
+ * Not used by the primary schedule board — kept for optional GOTV tooling.
  */
-export class GotvStatsProvider implements StatsProvider {
+export class GotvStatsProvider {
   private readonly baseUrl: string;
   private lastMeta: GotvMatchMeta | null = null;
   private preferredMatchId: string | null = null;
@@ -80,28 +79,24 @@ export class GotvStatsProvider implements StatsProvider {
             return;
           }
           onUpdate(match);
-        } catch (error) {
-          onError?.(error instanceof Error ? error : new Error(String(error)));
+        } catch (err) {
+          onError?.(err instanceof Error ? err : new Error(String(err)));
         }
       };
       void tick();
-      pollTimer = setInterval(() => void tick(), 2000);
+      pollTimer = setInterval(() => void tick(), 2500);
     };
 
     try {
-      source = new EventSource(
-        this.url(`/api/matches/${encodeURIComponent(matchId)}/stream`),
-      );
-      source.onmessage = (event) => {
-        if (closed) return;
+      source = new EventSource(this.url(`/api/matches/${encodeURIComponent(matchId)}/stream`));
+      source.onmessage = (ev) => {
         try {
-          apply(JSON.parse(event.data) as MatchPayload);
-        } catch (error) {
-          onError?.(error instanceof Error ? error : new Error(String(error)));
+          apply(JSON.parse(ev.data) as MatchPayload);
+        } catch (err) {
+          onError?.(err instanceof Error ? err : new Error(String(err)));
         }
       };
       source.onerror = () => {
-        // Fall back to polling if SSE drops (common during worker restarts).
         source?.close();
         source = null;
         if (!closed && !pollTimer) startPoll();
@@ -110,6 +105,8 @@ export class GotvStatsProvider implements StatsProvider {
       startPoll();
     }
 
+    void this.preferredMatchId;
+
     return () => {
       closed = true;
       source?.close();
@@ -117,9 +114,7 @@ export class GotvStatsProvider implements StatsProvider {
     };
   }
 
-  /** Resolve the first available GOTV match id (fixture/relay). */
   async resolveDefaultMatchId(): Promise<string | null> {
-    if (this.preferredMatchId) return this.preferredMatchId;
     const matches = await this.listMatches();
     return matches[0]?.id ?? null;
   }

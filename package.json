@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:api": "tsx server/index.ts",
-    "dev:gotv": "concurrently -k -n api,web -c green,cyan \"GOTV_FIXTURE=1 npm run dev:api\" \"VITE_STATS_PROVIDER=gotv VITE_GOTV_API_BASE=http://127.0.0.1:8787 npm run dev -- --host 127.0.0.1 --port 5173\"",
-    "dev:gotv:relay": "concurrently -k -n api,web -c green,cyan \"npm run dev:api\" \"VITE_STATS_PROVIDER=gotv VITE_GOTV_API_BASE=http://127.0.0.1:8787 npm run dev -- --host 127.0.0.1 --port 5173\"",
+    "dev:api": "tsx server/scheduleServer.ts",
+    "dev:schedule": "concurrently -k -n api,web -c green,cyan \"npm run dev:api\" \"VITE_STATS_PROVIDER=api VITE_SCHEDULE_API_BASE=http://127.0.0.1:8787 npm run dev -- --host 127.0.0.1 --port 5173\"",
+    "dev:gotv:api": "tsx server/index.ts",
+    "dev:gotv": "concurrently -k -n api,web -c green,cyan \"GOTV_FIXTURE=1 npm run dev:gotv:api\" \"VITE_STATS_PROVIDER=mock npm run dev -- --host 127.0.0.1 --port 5173\"",
     "typecheck:server": "tsc -p tsconfig.server.json",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
