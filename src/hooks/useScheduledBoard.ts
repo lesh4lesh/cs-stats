@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { LiveMatch } from '../types/stats';
 import type { StatsProvider } from '../providers/StatsProvider';
-import { compareScheduled, isInNextHourWindow } from '../schedule';
+import { compareScheduled, isOnBoard } from '../schedule';
 
 const REFRESH_MS = 60_000;
 const CLOCK_MS = 30_000;
@@ -26,14 +26,14 @@ export function useScheduledBoard(provider: StatsProvider): ScheduledBoard {
       try {
         const list = await provider.listMatches();
         const ids = list
-          .filter((item) => isInNextHourWindow(item, Date.now()))
+          .filter((item) => isOnBoard(item, Date.now()))
           .sort(compareScheduled)
           .map((item) => item.id);
         const full = await Promise.all(ids.map((id) => provider.getLiveMatch(id)));
         if (cancelled) return;
         const loaded = full.filter((match): match is LiveMatch => match !== null);
         setMatches(
-          loaded.filter((match) => isInNextHourWindow(match, Date.now())).sort(compareScheduled),
+          loaded.filter((match) => isOnBoard(match, Date.now())).sort(compareScheduled),
         );
         setError(null);
       } catch (err) {
@@ -55,7 +55,7 @@ export function useScheduledBoard(provider: StatsProvider): ScheduledBoard {
   }, [provider]);
 
   const visible = useMemo(
-    () => matches.filter((match) => isInNextHourWindow(match, now)).sort(compareScheduled),
+    () => matches.filter((match) => isOnBoard(match, now)).sort(compareScheduled),
     [matches, now],
   );
 

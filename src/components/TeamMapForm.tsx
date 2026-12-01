@@ -28,6 +28,14 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
                 <span>
                   Тотал <strong>{formatTotal(record.averageTotal)}</strong>
                 </span>
+                <span>
+                  Пистолеты{' '}
+                  <strong>
+                    {record.pistolWinRate == null
+                      ? '—'
+                      : `${record.pistolWinRate}% · ${record.pistolWins}/${record.pistolPlayed}`}
+                  </strong>
+                </span>
               </header>
               {record.games.length === 0 ? (
                 <p className="map-form__empty">Нет карт в выборке</p>
@@ -48,7 +56,8 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
         })}
       </div>
       <p className="map-form__note">
-        Последние 5 карт без овертайма. Тотал — среднее число раундов на карте.
+        Последние 5 карт без овертайма. Тотал — среднее число раундов. Пистолеты — доля
+        выигранных пистолетных раундов на этих картах.
       </p>
     </section>
   );

@@ -88,6 +88,10 @@ export interface TeamMapRecord {
   mapsUsed: number;
   /** Mean of both teams' round scores on those maps. */
   averageTotal: number | null;
+  /** Pistol rounds won on those maps, in percent. */
+  pistolWinRate: number | null;
+  pistolWins: number;
+  pistolPlayed: number;
   games: TeamMapGame[];
 }
 

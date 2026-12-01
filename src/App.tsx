@@ -19,7 +19,7 @@ export default function App() {
             <span className="brand__mark">CS</span>
             <span className="brand__name">STATS</span>
           </div>
-          <p className="topbar__hint">Сейчас и на ближайший час</p>
+          <p className="topbar__hint">Сейчас и на ближайшие сутки</p>
         </nav>
 
         <main>
@@ -28,7 +28,7 @@ export default function App() {
             <p className="empty-state">Загрузка матчей…</p>
           ) : null}
           {!isLoading && !error && matches.length === 0 ? (
-            <p className="empty-state">На ближайший час матчей нет.</p>
+            <p className="empty-state">На ближайшие сутки матчей нет.</p>
           ) : null}
           {selected ? (
             <>
