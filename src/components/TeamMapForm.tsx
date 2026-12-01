@@ -70,6 +70,7 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
                       </span>
                       <strong className={game.won ? 'is-win' : 'is-loss'}>
                         {game.scoreFor}:{game.scoreAgainst}
+                        {game.overtime ? <span className="map-form__ot"> ОТ</span> : null}
                       </strong>
                     </li>
                     );
@@ -81,8 +82,8 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
         })}
       </div>
       <p className="map-form__note">
-        Последние 5 карт без овертайма. Тотал — среднее число раундов. Пистолеты — доля
-        выигранных пистолетных раундов на этих картах.
+        Последние 5 карт. Овертайм отмечен «ОТ»: он виден в списке и не входит в винрейт,
+        тотал, пистолеты и прогнозы игроков.
       </p>
     </section>
   );

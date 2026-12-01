@@ -77,6 +77,8 @@ export interface TeamMapGame {
   scoreAgainst: number;
   won: boolean;
   playedAt: string;
+  /** Played with overtime. Shown in the list and left out of every rate. */
+  overtime: boolean;
 }
 
 /** Last regulation maps on one map: win rate and average round total. */

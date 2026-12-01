@@ -585,6 +585,12 @@ code {
   color: #f0a0a0;
 }
 
+.map-form__ot {
+  color: var(--muted);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+}
+
 .map-form__empty,
 .map-form__note {
   margin: 0.35rem 0 0;
