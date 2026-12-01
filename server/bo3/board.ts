@@ -72,6 +72,7 @@ interface Bo3Game {
   game_rounds?: {
     game_round_team_clans?: {
       clan_name?: string;
+      team_side?: string;
       pistol_round?: boolean;
       win?: number | boolean;
       bomb_plants?: number;
@@ -473,6 +474,39 @@ interface NamedValue {
   value: number;
 }
 
+interface SideLine {
+  name: string;
+  side: 'CT' | 'T';
+  won: number;
+  played: number;
+}
+
+function popularScore(values: string[]): string | null {
+  if (values.length === 0) return null;
+  const counts = new Map<string, { count: number; first: number }>();
+  values.forEach((value, index) => {
+    const current = counts.get(value);
+    if (current) current.count += 1;
+    else counts.set(value, { count: 1, first: index });
+  });
+  let best = values[0]!;
+  let bestCount = 0;
+  let bestFirst = Number.POSITIVE_INFINITY;
+  for (const [value, stat] of counts) {
+    if (stat.count > bestCount || (stat.count === bestCount && stat.first < bestFirst)) {
+      best = value;
+      bestCount = stat.count;
+      bestFirst = stat.first;
+    }
+  }
+  return best;
+}
+
+function sideRate(won: number, played: number): number | null {
+  if (played === 0) return null;
+  return Math.round((won / played) * 100);
+}
+
 interface ClanWeapons {
   name: string;
   knife: number;
@@ -668,9 +702,11 @@ function listedAppearances(
 async function loadRoundFacts(ids: number[]): Promise<{
   pistols: Map<number, PistolRound[]>;
   plants: Map<number, NamedValue[]>;
+  sides: Map<number, SideLine[]>;
 }> {
   const pistols = new Map<number, PistolRound[]>();
   const plants = new Map<number, NamedValue[]>();
+  const sides = new Map<number, SideLine[]>();
   const unique = [...new Set(ids)];
   for (let offset = 0; offset < unique.length; offset += 8) {
     const chunk = unique.slice(offset, offset + 8);
@@ -683,6 +719,7 @@ async function loadRoundFacts(ids: number[]): Promise<{
     for (const game of page.results ?? []) {
       const pistolRows: PistolRound[] = [];
       const planted = new Map<string, number>();
+      const bySide = new Map<string, SideLine>();
       for (const round of game.game_rounds ?? []) {
         for (const clan of round.game_round_team_clans ?? []) {
           const name = clan.clan_name ?? '';
@@ -694,6 +731,13 @@ async function loadRoundFacts(ids: number[]): Promise<{
           }
           if (!name) continue;
           planted.set(name, (planted.get(name) ?? 0) + (clan.bomb_plants ?? 0));
+          const side = clan.team_side === 'CT' || clan.team_side === 'T' ? clan.team_side : null;
+          if (!side) continue;
+          const key = `${name}|${side}`;
+          const line = bySide.get(key) ?? { name, side, won: 0, played: 0 };
+          line.played += 1;
+          if (clan.win === 1 || clan.win === true) line.won += 1;
+          bySide.set(key, line);
         }
       }
       pistols.set(game.id, pistolRows);
@@ -701,9 +745,10 @@ async function loadRoundFacts(ids: number[]): Promise<{
         game.id,
         [...planted.entries()].map(([name, value]) => ({ name, value })),
       );
+      sides.set(game.id, [...bySide.values()]);
     }
   }
-  return { pistols, plants };
+  return { pistols, plants, sides };
 }
 
 interface WeaponStatLine {
@@ -756,12 +801,65 @@ async function loadWeaponKills(ids: number[]): Promise<Map<number, ClanWeapons[]
   return weapons;
 }
 
+function teamSideSummary(
+  sample: TeamMapAppearance[],
+  scores: Map<number, GameScore>,
+  sides: Map<number, SideLine[]>,
+  team: { id: number; name: string; slug: string },
+): Pick<TeamMapRecord, 'ctWinRate' | 'tWinRate' | 'popularScore' | 'popularCtScore' | 'popularTScore'> {
+  const full: string[] = [];
+  const ctScores: string[] = [];
+  const tScores: string[] = [];
+  let ctWon = 0;
+  let ctPlayed = 0;
+  let tWon = 0;
+  let tPlayed = 0;
+  for (const game of sample) {
+    const score = scores.get(game.gameId);
+    if (!score) continue;
+    const won = score.winnerTeamId === team.id || nameMatches(score.winnerName, team.name, team.slug);
+    full.push(`${won ? score.hi : score.lo}:${won ? score.lo : score.hi}`);
+    for (const line of sides.get(game.gameId) ?? []) {
+      if (!nameMatches(line.name, team.name, team.slug)) continue;
+      const text = `${line.won}:${line.played - line.won}`;
+      if (line.side === 'CT') {
+        ctScores.push(text);
+        ctWon += line.won;
+        ctPlayed += line.played;
+      } else {
+        tScores.push(text);
+        tWon += line.won;
+        tPlayed += line.played;
+      }
+    }
+  }
+  return {
+    ctWinRate: sideRate(ctWon, ctPlayed),
+    tWinRate: sideRate(tWon, tPlayed),
+    popularScore: popularScore(full),
+    popularCtScore: popularScore(ctScores),
+    popularTScore: popularScore(tScores),
+  };
+}
+
+const EMPTY_SIDES: Pick<
+  TeamMapRecord,
+  'ctWinRate' | 'tWinRate' | 'popularScore' | 'popularCtScore' | 'popularTScore'
+> = {
+  ctWinRate: null,
+  tWinRate: null,
+  popularScore: null,
+  popularCtScore: null,
+  popularTScore: null,
+};
+
 function teamRecord(
   games: TeamMapAppearance[],
   mapName: string,
   exclude: Set<number>,
   scores: Map<number, GameScore>,
   pistols: Map<number, PistolRound[]>,
+  sides: Map<number, SideLine[]>,
   team: { id: number; name: string; slug: string },
 ): TeamMapRecord {
   const ranked = rankedAppearances(games, mapName, exclude, scores, team);
@@ -801,6 +899,7 @@ function teamRecord(
       pistolWinRate: null,
       pistolWins: 0,
       pistolPlayed: 0,
+      ...EMPTY_SIDES,
       games: rows,
     };
   }
@@ -812,6 +911,7 @@ function teamRecord(
     mapsUsed: statRows.length,
     averageTotal: mean(sample.map((game) => scores.get(game.gameId)!.hi + scores.get(game.gameId)!.lo)),
     pistolWinRate,
+    ...teamSideSummary(sample, scores, sides, team),
     pistolWins,
     pistolPlayed,
     games: rows,
@@ -829,6 +929,7 @@ function buildMaps(
   grenadeAverages: Map<string, MapGrenadeAverage>,
   plants: Map<number, NamedValue[]>,
   weapons: Map<number, ClanWeapons[]>,
+  sides: Map<number, SideLine[]>,
 ): MapStats[] {
   const team1Id = match.team1?.id ?? match.team1_id ?? 0;
   const team2Id = match.team2?.id ?? match.team2_id ?? 0;
@@ -843,12 +944,12 @@ function buildMaps(
       slug: team?.slug ?? '',
     });
   const formFor = (mapName: string): [TeamMapRecord, TeamMapRecord] => [
-    teamRecord(teamMaps.get(team1Id) ?? [], mapName, exclude, scores, pistols, {
+    teamRecord(teamMaps.get(team1Id) ?? [], mapName, exclude, scores, pistols, sides, {
       id: team1Id,
       name: match.team1?.name ?? '',
       slug: match.team1?.slug ?? '',
     }),
-    teamRecord(teamMaps.get(team2Id) ?? [], mapName, exclude, scores, pistols, {
+    teamRecord(teamMaps.get(team2Id) ?? [], mapName, exclude, scores, pistols, sides, {
       id: team2Id,
       name: match.team2?.name ?? '',
       slug: match.team2?.slug ?? '',
@@ -1088,7 +1189,7 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       );
     }
   }
-  const { pistols, plants } = await loadRoundFacts(pistolIds);
+  const { pistols, plants, sides } = await loadRoundFacts(pistolIds);
   const weapons = await loadWeaponKills(pistolIds);
   const playedIds = new Set(selected.flatMap((match) => (match.games ?? []).map((game) => game.id)));
   const grenadeAverages = new Map<string, MapGrenadeAverage>();
@@ -1104,16 +1205,49 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
     const bombs: number[] = [];
     const knives: number[] = [];
     const zeuses: number[] = [];
+    const seen = new Map<number, TeamMapAppearance>();
     for (const [teamId, games] of teamMaps) {
       const team = teamsById.get(teamId);
       if (!team) continue;
       const side = { id: team.id, name: team.name, slug: team.slug };
-      const record = teamRecord(games, key, playedIds, scores, pistols, side);
+      const record = teamRecord(games, key, playedIds, scores, pistols, sides, side);
       if (record.averageTotal != null) totals.push(record.averageTotal);
       const special = teamSpecials(games, key, playedIds, scores, plants, weapons, side);
       if (special.bombPlants != null) bombs.push(special.bombPlants);
       if (special.knifeKills != null) knives.push(special.knifeKills);
       if (special.zeusKills != null) zeuses.push(special.zeusKills);
+      for (const game of regulationAppearances(games, key, playedIds, scores, side)) {
+        const previous = seen.get(game.gameId);
+        if (!previous || Date.parse(game.playedAt) > Date.parse(previous.playedAt)) seen.set(game.gameId, game);
+      }
+    }
+    const ordered = [...seen.values()].sort((a, b) => {
+      const time = Date.parse(b.playedAt) - Date.parse(a.playedAt);
+      if (time !== 0) return time;
+      return b.gameNumber - a.gameNumber;
+    });
+    const fullScores: string[] = [];
+    const ctScores: string[] = [];
+    const tScores: string[] = [];
+    let ctWon = 0;
+    let ctPlayed = 0;
+    let tWon = 0;
+    let tPlayed = 0;
+    for (const game of ordered) {
+      const score = scores.get(game.gameId);
+      if (score) fullScores.push(`${score.hi}:${score.lo}`);
+      for (const line of sides.get(game.gameId) ?? []) {
+        const text = `${line.won}:${line.played - line.won}`;
+        if (line.side === 'CT') {
+          ctScores.push(text);
+          ctWon += line.won;
+          ctPlayed += line.played;
+        } else {
+          tScores.push(text);
+          tWon += line.won;
+          tPlayed += line.played;
+        }
+      }
     }
     const row: MapBoardRow = {
       mapName: mapTitle(key),
@@ -1125,6 +1259,11 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       bombPlants: mean(bombs),
       knifeKills: mean(knives),
       zeusKills: mean(zeuses),
+      ctWinRate: sideRate(ctWon, ctPlayed),
+      tWinRate: sideRate(tWon, tPlayed),
+      popularScore: popularScore(fullScores),
+      popularCtScore: popularScore(ctScores),
+      popularTScore: popularScore(tScores),
     };
     if (row.heKills == null && row.fireKills == null && row.averageTotal == null) return [];
     return [row];
@@ -1148,6 +1287,7 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       grenadeAverages,
       plants,
       weapons,
+      sides,
     );
     const liveMap = maps.find((map) => map.status === 'live');
     return {

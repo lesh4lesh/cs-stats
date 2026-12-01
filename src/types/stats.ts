@@ -107,6 +107,16 @@ export interface TeamMapRecord {
   pistolWinRate: number | null;
   pistolWins: number;
   pistolPlayed: number;
+  /** Round win rate while the team played CT, in percent. */
+  ctWinRate: number | null;
+  /** Round win rate while the team played T, in percent. */
+  tWinRate: number | null;
+  /** Most common final score on the sample, team rounds first. */
+  popularScore: string | null;
+  /** Most common CT half, team rounds first. */
+  popularCtScore: string | null;
+  /** Most common T half, team rounds first. */
+  popularTScore: string | null;
   games: TeamMapGame[];
 }
 
@@ -156,6 +166,16 @@ export interface MapBoardRow {
   bombPlants: number | null;
   knifeKills: number | null;
   zeusKills: number | null;
+  /** Round win rate of the CT side on this map, in percent. */
+  ctWinRate: number | null;
+  /** Round win rate of the T side on this map, in percent. */
+  tWinRate: number | null;
+  /** Most common final score, winner rounds first. */
+  popularScore: string | null;
+  /** Most common CT half, CT rounds first. */
+  popularCtScore: string | null;
+  /** Most common T half, T rounds first. */
+  popularTScore: string | null;
 }
 
 export interface LiveMatch {

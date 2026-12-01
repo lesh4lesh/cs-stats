@@ -10,6 +10,10 @@ function formatTotal(value: number | null): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
+function formatRate(value: number | null): string {
+  return value == null ? '—' : `${value}%`;
+}
+
 function formatPlayed(iso: string): string {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return '';
@@ -51,6 +55,21 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
                       : `${record.pistolWinRate}% · ${record.pistolWins}/${record.pistolPlayed}`}
                   </strong>
                 </span>
+                <span>
+                  КТ <strong>{formatRate(record.ctWinRate)}</strong>
+                </span>
+                <span>
+                  Т <strong>{formatRate(record.tWinRate)}</strong>
+                </span>
+                <span>
+                  Счёт <strong>{record.popularScore ?? '—'}</strong>
+                </span>
+                <span>
+                  Счёт КТ <strong>{record.popularCtScore ?? '—'}</strong>
+                </span>
+                <span>
+                  Счёт Т <strong>{record.popularTScore ?? '—'}</strong>
+                </span>
               </header>
               {record.games.length === 0 ? (
                 <p className="map-form__empty">Нет карт в выборке</p>
@@ -82,8 +101,8 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
         })}
       </div>
       <p className="map-form__note">
-        Последние 5 карт. Овертайм отмечен «ОТ»: он виден в списке и не входит в винрейт,
-        тотал, пистолеты и прогнозы игроков.
+        Последние 5 карт. Овертайм отмечен «ОТ» и не входит в проценты, тотал и прогнозы.
+        КТ и Т — доля выигранных раундов на стороне. Счёт — самый частый на этих картах.
       </p>
     </section>
   );

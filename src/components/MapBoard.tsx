@@ -9,6 +9,10 @@ function formatValue(value: number | null): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
+function formatRate(value: number | null): string {
+  return value == null ? '—' : `${value}%`;
+}
+
 export function MapBoard({ rows }: MapBoardProps) {
   if (rows.length === 0) {
     return <p className="empty-state">По картам пока нет выборки.</p>;
@@ -44,9 +48,37 @@ export function MapBoard({ rows }: MapBoardProps) {
           </tbody>
         </table>
       </div>
+      <div className="table-wrap map-board__sides">
+        <table className="stats-table map-board__table">
+          <thead>
+            <tr>
+              <th>Карта</th>
+              <th>КТ</th>
+              <th>Т</th>
+              <th>Счёт</th>
+              <th>Счёт КТ</th>
+              <th>Счёт Т</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={`${row.mapName}-sides`}>
+                <td className="stats-table__player">{row.mapName}</td>
+                <td className="stats-table__proj">{formatRate(row.ctWinRate)}</td>
+                <td className="stats-table__proj">{formatRate(row.tWinRate)}</td>
+                <td className="stats-table__proj">{row.popularScore ?? '—'}</td>
+                <td className="stats-table__proj">{row.popularCtScore ?? '—'}</td>
+                <td className="stats-table__proj">{row.popularTScore ?? '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <p className="table-legend">
         Среднее среди команд на доске, без овертайма. Бомбы — установки за карту. Нож и Zeus —
-        убийства команды. Тотал — среднее число раундов.
+        убийства команды. Тотал — среднее число раундов. КТ и Т — доля выигранных раундов на
+        стороне. Счёт — самый частый итог, первым идёт победитель. Счёт КТ и Т — самый частый
+        счёт этой стороны.
       </p>
     </section>
   );
