@@ -145,12 +145,21 @@ code {
   color: var(--accent);
 }
 
-.map-board__table {
-  max-width: 64rem;
+.map-board__table,
+.team-counts__table {
+  table-layout: fixed;
+  width: 100%;
 }
 
 .map-board__sides {
   margin-top: 0.75rem;
+}
+
+.map-board__table th,
+.map-board__table td,
+.team-counts__table th,
+.team-counts__table td {
+  width: 1%;
 }
 
 .map-board__table td:nth-child(n + 2),
@@ -639,10 +648,6 @@ code {
   margin: 0.35rem 0 0;
   color: var(--muted);
   font-size: 0.78rem;
-}
-
-.team-counts__table {
-  max-width: 52rem;
 }
 
 .team-counts__table td:nth-child(n + 2),
