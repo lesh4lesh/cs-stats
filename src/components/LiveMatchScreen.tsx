@@ -7,6 +7,7 @@ import { TeamStatsPanel } from './TeamStatsPanel';
 import { PlayerStatsTable } from './PlayerStatsTable';
 import { PlayerTotalsTable } from './PlayerTotalsTable';
 import { TeamGrenadeStrip } from './TeamGrenadeStrip';
+import { TeamMapForm } from './TeamMapForm';
 
 interface LiveMatchScreenProps {
   match: LiveMatch;
@@ -65,6 +66,7 @@ export function LiveMatchScreen({ match, now }: LiveMatchScreenProps) {
 
       {mapLevel ? (
         <>
+          {map.form ? <TeamMapForm teams={match.teams} form={map.form} /> : null}
           {map.grenades ? <TeamGrenadeStrip teams={match.teams} grenades={map.grenades} /> : null}
           <PlayerTotalsTable players={map.playerStats} teams={match.teams} mapName={map.mapName} />
         </>

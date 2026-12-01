@@ -9,6 +9,8 @@ import type {
   PlayerMapStats,
   PlayerSideStats,
   TeamGrenadeTotals,
+  TeamMapGame,
+  TeamMapRecord,
   TeamMapStats,
   TeamRef,
 } from '../../src/types/stats.ts';
@@ -325,13 +327,37 @@ function orientedScore(game: Bo3Game, team1Id: number, team2Id: number): { team1
   return { team1: winner, team2: loser };
 }
 
+interface GameScore {
+  hi: number;
+  lo: number;
+  winnerTeamId: number | null;
+}
+
+interface TeamMapAppearance {
+  gameId: number;
+  mapKey: string;
+  opponent: string;
+  opponentSlug: string;
+  playedAt: string;
+  gameNumber: number;
+}
+
+interface TeamMatchRow {
+  match_start_date?: string;
+  enemy_team_name?: string;
+  enemy_team_slug?: string;
+  for_game_ids?: number[];
+  for_game_map_name?: string[];
+  game_numbers?: number[];
+}
+
 function isOvertime(score: { hi: number; lo: number } | undefined, rounds: number): boolean {
   if (score) return Math.min(score.hi, score.lo) >= 12;
   return rounds > 24;
 }
 
-async function loadScores(ids: number[]): Promise<Map<number, { hi: number; lo: number }>> {
-  const scores = new Map<number, { hi: number; lo: number }>();
+async function loadScores(ids: number[]): Promise<Map<number, GameScore>> {
+  const scores = new Map<number, GameScore>();
   const unique = [...new Set(ids)];
   for (let offset = 0; offset < unique.length; offset += 40) {
     const chunk = unique.slice(offset, offset + 40);
@@ -342,7 +368,11 @@ async function loadScores(ids: number[]): Promise<Map<number, { hi: number; lo: 
     }).catch(() => ({ results: [] as Bo3Game[] }));
     for (const game of page.results ?? []) {
       if (game.winner_clan_score == null || game.loser_clan_score == null) continue;
-      scores.set(game.id, { hi: game.winner_clan_score, lo: game.loser_clan_score });
+      scores.set(game.id, {
+        hi: game.winner_clan_score,
+        lo: game.loser_clan_score,
+        winnerTeamId: game.winner_team_clan?.team_id ?? null,
+      });
     }
   }
   return scores;
@@ -352,7 +382,7 @@ function regulationSample(
   history: PlayerHistory,
   mapName: string,
   exclude: Set<number>,
-  scores: Map<number, { hi: number; lo: number }>,
+  scores: Map<number, GameScore>,
 ): GeneralGame[] {
   return history.general
     .filter((game) => {
@@ -370,7 +400,7 @@ function projectionFor(
   history: PlayerHistory,
   mapName: string,
   exclude: Set<number>,
-  scores: Map<number, { hi: number; lo: number }>,
+  scores: Map<number, GameScore>,
 ): MapPlayerProjection {
   const sample = regulationSample(history, mapName, exclude, scores);
   const kills = sample.map((game) => game.stats?.[0]?.kills ?? 0);
@@ -396,7 +426,7 @@ function teamGrenades(
   histories: Map<string, PlayerHistory>,
   mapName: string,
   exclude: Set<number>,
-  scores: Map<number, { hi: number; lo: number }>,
+  scores: Map<number, GameScore>,
 ): TeamGrenadeTotals {
   let he = 0;
   let fire = 0;
@@ -432,19 +462,96 @@ function actualFor(history: PlayerHistory, gameId: number, status: MatchStatus):
   };
 }
 
+async function loadTeamMaps(slug: string): Promise<TeamMapAppearance[]> {
+  const rows = await bo3Get<TeamMatchRow[]>(
+    `teams/${encodeURIComponent(slug)}/matches_list_stats/general`,
+    { limit: 30 },
+  );
+  const games: TeamMapAppearance[] = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const ids = row.for_game_ids ?? [];
+    const names = row.for_game_map_name ?? [];
+    ids.forEach((gameId, index) => {
+      const mapName = names[index];
+      if (!gameId || !mapName) return;
+      games.push({
+        gameId,
+        mapKey: mapKey(mapName),
+        opponent: row.enemy_team_name ?? '',
+        opponentSlug: row.enemy_team_slug ?? '',
+        playedAt: row.match_start_date ?? '',
+        gameNumber: row.game_numbers?.[index] ?? index + 1,
+      });
+    });
+  }
+  return games;
+}
+
+function teamRecord(
+  games: TeamMapAppearance[],
+  mapName: string,
+  exclude: Set<number>,
+  scores: Map<number, GameScore>,
+  teamId: number,
+): TeamMapRecord {
+  const sample = games
+    .filter((game) => game.mapKey === mapKey(mapName) && !exclude.has(game.gameId))
+    .sort((a, b) => {
+      const time = Date.parse(b.playedAt) - Date.parse(a.playedAt);
+      if (time !== 0) return time;
+      return b.gameNumber - a.gameNumber;
+    })
+    .filter((game) => {
+      const score = scores.get(game.gameId);
+      if (!score || score.winnerTeamId == null) return false;
+      const rounds = score.hi + score.lo;
+      if (rounds < MIN_ROUNDS) return false;
+      return !isOvertime(score, rounds);
+    })
+    .slice(0, SAMPLE_SIZE);
+
+  const rows: TeamMapGame[] = sample.map((game) => {
+    const score = scores.get(game.gameId)!;
+    const won = score.winnerTeamId === teamId;
+    return {
+      opponent: shortName(game.opponent || '—', game.opponentSlug || 'x'),
+      scoreFor: won ? score.hi : score.lo,
+      scoreAgainst: won ? score.lo : score.hi,
+      won,
+      playedAt: game.playedAt,
+    };
+  });
+  if (rows.length === 0) {
+    return { winRate: null, wins: 0, mapsUsed: 0, averageTotal: null, games: [] };
+  }
+  const wins = rows.filter((game) => game.won).length;
+  return {
+    winRate: Math.round((wins / rows.length) * 100),
+    wins,
+    mapsUsed: rows.length,
+    averageTotal: mean(sample.map((game) => scores.get(game.gameId)!.hi + scores.get(game.gameId)!.lo)),
+    games: rows,
+  };
+}
+
 function buildMaps(
   match: Bo3Match,
   teams: [TeamRef, TeamRef],
   rosters: [Bo3Player[], Bo3Player[]],
   histories: Map<string, PlayerHistory>,
-  scores: Map<number, { hi: number; lo: number }>,
+  scores: Map<number, GameScore>,
+  teamMaps: Map<number, TeamMapAppearance[]>,
 ): MapStats[] {
-  const team1Id = match.team1_id ?? match.team1?.id ?? 0;
-  const team2Id = match.team2_id ?? match.team2?.id ?? 0;
+  const team1Id = match.team1?.id ?? match.team1_id ?? 0;
+  const team2Id = match.team2?.id ?? match.team2_id ?? 0;
   const games = [...(match.games ?? [])]
     .filter((game) => game.map_name)
     .sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
   const exclude = new Set((match.games ?? []).map((game) => game.id));
+  const formFor = (mapName: string): [TeamMapRecord, TeamMapRecord] => [
+    teamRecord(teamMaps.get(team1Id) ?? [], mapName, exclude, scores, team1Id),
+    teamRecord(teamMaps.get(team2Id) ?? [], mapName, exclude, scores, team2Id),
+  ];
   let liveAssigned = match.status !== 'current';
 
   const rowsFor = (mapName: string, gameId: number | null, status: MatchStatus): PlayerMapStats[] =>
@@ -484,6 +591,7 @@ function buildMaps(
         teamGrenades(rosters[0], histories, game.map_name ?? '', exclude, scores),
         teamGrenades(rosters[1], histories, game.map_name ?? '', exclude, scores),
       ],
+      form: formFor(game.map_name ?? ''),
       playerStats: rowsFor(game.map_name ?? '', game.id, status),
     };
   });
@@ -505,6 +613,7 @@ function buildMaps(
       teamGrenades(rosters[0], histories, key, exclude, scores),
       teamGrenades(rosters[1], histories, key, exclude, scores),
     ],
+    form: formFor(key),
     playerStats: rowsFor(key, null, 'upcoming'),
   }));
 
@@ -605,6 +714,16 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
     histories.set(slug, await loadHistory(slug));
   });
 
+  const teamsById = new Map<number, Bo3Team>();
+  for (const match of selected) {
+    if (match.team1) teamsById.set(match.team1.id, match.team1);
+    if (match.team2) teamsById.set(match.team2.id, match.team2);
+  }
+  const teamMaps = new Map<number, TeamMapAppearance[]>();
+  await mapPool([...teamsById.values()], 4, async (team) => {
+    teamMaps.set(team.id, await loadTeamMaps(team.slug).catch(() => []));
+  });
+
   const candidateIds: number[] = [];
   for (const match of selected) {
     const exclude = new Set((match.games ?? []).map((game) => game.id));
@@ -630,6 +749,7 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       }
     }
   }
+  for (const games of teamMaps.values()) candidateIds.push(...games.map((game) => game.gameId));
   const scores = await loadScores(candidateIds);
   const updatedAt = new Date(now).toISOString();
 
@@ -639,7 +759,7 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       rosters.get(match.team1!.id) ?? [],
       rosters.get(match.team2!.id) ?? [],
     ];
-    const maps = buildMaps(match, teams, rosterPair, histories, scores);
+    const maps = buildMaps(match, teams, rosterPair, histories, scores, teamMaps);
     const liveMap = maps.find((map) => map.status === 'live');
     return {
       id: match.slug,

@@ -70,6 +70,27 @@ export interface TeamGrenadeTotals {
   mapsUsed: number;
 }
 
+/** One finished map from a team's recent record on this map. */
+export interface TeamMapGame {
+  opponent: string;
+  scoreFor: number;
+  scoreAgainst: number;
+  won: boolean;
+  playedAt: string;
+}
+
+/** Last regulation maps on one map: win rate and average round total. */
+export interface TeamMapRecord {
+  /** Wins divided by the sample, in percent. Null when the sample is empty. */
+  winRate: number | null;
+  wins: number;
+  /** How many maps went into the rate and the total. At most 5. */
+  mapsUsed: number;
+  /** Mean of both teams' round scores on those maps. */
+  averageTotal: number | null;
+  games: TeamMapGame[];
+}
+
 export interface TeamMapStats {
   team: TeamRef;
   bySide: Record<Side, TeamSideStats>;
@@ -93,6 +114,11 @@ export interface MapStats {
    * Order matches `teamStats` / the match teams.
    */
   grenades?: [TeamGrenadeTotals, TeamGrenadeTotals];
+  /**
+   * Each team's last maps on this map, plus win rate and average round total.
+   * Order matches the match teams.
+   */
+  form?: [TeamMapRecord, TeamMapRecord];
   teamStats: [TeamMapStats, TeamMapStats];
   playerStats: PlayerMapStats[];
 }
