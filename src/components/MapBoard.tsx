@@ -23,6 +23,9 @@ export function MapBoard({ rows }: MapBoardProps) {
               <th>Карта</th>
               <th>Осколочные</th>
               <th>Зажигательные</th>
+              <th>Бомбы</th>
+              <th>Нож</th>
+              <th>Zeus</th>
               <th>Тотал</th>
             </tr>
           </thead>
@@ -32,6 +35,9 @@ export function MapBoard({ rows }: MapBoardProps) {
                 <td className="stats-table__player">{row.mapName}</td>
                 <td className="stats-table__proj">{formatValue(row.heKills)}</td>
                 <td className="stats-table__proj">{formatValue(row.fireKills)}</td>
+                <td className="stats-table__proj">{formatValue(row.bombPlants)}</td>
+                <td className="stats-table__proj">{formatValue(row.knifeKills)}</td>
+                <td className="stats-table__proj">{formatValue(row.zeusKills)}</td>
                 <td className="stats-table__proj">{formatValue(row.averageTotal)}</td>
               </tr>
             ))}
@@ -39,8 +45,8 @@ export function MapBoard({ rows }: MapBoardProps) {
         </table>
       </div>
       <p className="table-legend">
-        Среднее среди команд на доске. Тотал — среднее число раундов без овертайма. Осколочные и
-        зажигательные — средние командные прогнозы на карте.
+        Среднее среди команд на доске, без овертайма. Бомбы — установки за карту. Нож и Zeus —
+        убийства команды. Тотал — среднее число раундов.
       </p>
     </section>
   );

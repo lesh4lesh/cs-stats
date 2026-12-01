@@ -68,6 +68,12 @@ export interface TeamGrenadeTotals {
   heKills: number | null;
   fireKills: number | null;
   mapsUsed: number;
+  /** Mean bomb plants on the team's recent regulation maps. */
+  bombPlants?: number | null;
+  /** Mean knife kills on those maps. */
+  knifeKills?: number | null;
+  /** Mean Zeus kills on those maps. */
+  zeusKills?: number | null;
 }
 
 /** Mean of those team totals across every team that has a sample on the map. */
@@ -147,6 +153,9 @@ export interface MapBoardRow {
   /** Mean round total on regulation maps. */
   averageTotal: number | null;
   totalTeams: number;
+  bombPlants: number | null;
+  knifeKills: number | null;
+  zeusKills: number | null;
 }
 
 export interface LiveMatch {

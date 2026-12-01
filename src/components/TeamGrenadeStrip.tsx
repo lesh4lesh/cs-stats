@@ -24,6 +24,15 @@ export function TeamGrenadeStrip({ teams, grenades }: TeamGrenadeStripProps) {
             <span>
               Зажигательные <strong>{formatValue(line.fireKills)}</strong>
             </span>
+            <span>
+              Бомбы <strong>{formatValue(line.bombPlants ?? null)}</strong>
+            </span>
+            <span>
+              Нож <strong>{formatValue(line.knifeKills ?? null)}</strong>
+            </span>
+            <span>
+              Zeus <strong>{formatValue(line.zeusKills ?? null)}</strong>
+            </span>
           </div>
         );
       })}

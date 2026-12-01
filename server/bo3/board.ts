@@ -70,7 +70,12 @@ interface Bo3Game {
   winner_team_clan?: { team_id?: number } | null;
   loser_team_clan?: { team_id?: number } | null;
   game_rounds?: {
-    game_round_team_clans?: { clan_name?: string; pistol_round?: boolean; win?: number | boolean }[];
+    game_round_team_clans?: {
+      clan_name?: string;
+      pistol_round?: boolean;
+      win?: number | boolean;
+      bomb_plants?: number;
+    }[];
   }[];
 }
 
@@ -463,6 +468,59 @@ function teamGrenades(
   };
 }
 
+interface NamedValue {
+  name: string;
+  value: number;
+}
+
+interface ClanWeapons {
+  name: string;
+  knife: number;
+  zeus: number;
+}
+
+function clanValue(rows: NamedValue[] | undefined, team: { name: string; slug: string }): number | null {
+  if (!rows) return null;
+  let sum = 0;
+  let matched = false;
+  for (const row of rows) {
+    if (!nameMatches(row.name, team.name, team.slug)) continue;
+    matched = true;
+    sum += row.value;
+  }
+  if (matched) return sum;
+  return rows.length > 0 ? 0 : null;
+}
+
+function clanWeapons(rows: ClanWeapons[] | undefined, team: { name: string; slug: string }, key: 'knife' | 'zeus'): number | null {
+  return clanValue(
+    rows?.map((row) => ({ name: row.name, value: row[key] })),
+    team,
+  );
+}
+
+function meanKnown(values: Array<number | null>): number | null {
+  return mean(values.filter((value): value is number => value != null));
+}
+
+function teamSpecials(
+  games: TeamMapAppearance[],
+  mapName: string,
+  exclude: Set<number>,
+  scores: Map<number, GameScore>,
+  plants: Map<number, NamedValue[]>,
+  weapons: Map<number, ClanWeapons[]>,
+  team: { id: number; name: string; slug: string },
+): { bombPlants: number | null; knifeKills: number | null; zeusKills: number | null } {
+  const sample = regulationAppearances(games, mapName, exclude, scores, team);
+  if (sample.length === 0) return { bombPlants: null, knifeKills: null, zeusKills: null };
+  return {
+    bombPlants: meanKnown(sample.map((game) => clanValue(plants.get(game.gameId), team))),
+    knifeKills: meanKnown(sample.map((game) => clanWeapons(weapons.get(game.gameId), team, 'knife'))),
+    zeusKills: meanKnown(sample.map((game) => clanWeapons(weapons.get(game.gameId), team, 'zeus'))),
+  };
+}
+
 function grenadeAverage(lines: TeamGrenadeTotals[]): MapGrenadeAverage {
   const he = lines.flatMap((line) => (line.heKills == null ? [] : [line.heKills]));
   const fire = lines.flatMap((line) => (line.fireKills == null ? [] : [line.fireKills]));
@@ -607,8 +665,12 @@ function listedAppearances(
   });
 }
 
-async function loadPistolRounds(ids: number[]): Promise<Map<number, PistolRound[]>> {
-  const rounds = new Map<number, PistolRound[]>();
+async function loadRoundFacts(ids: number[]): Promise<{
+  pistols: Map<number, PistolRound[]>;
+  plants: Map<number, NamedValue[]>;
+}> {
+  const pistols = new Map<number, PistolRound[]>();
+  const plants = new Map<number, NamedValue[]>();
   const unique = [...new Set(ids)];
   for (let offset = 0; offset < unique.length; offset += 8) {
     const chunk = unique.slice(offset, offset + 8);
@@ -619,20 +681,79 @@ async function loadPistolRounds(ids: number[]): Promise<Map<number, PistolRound[
       with: 'game_rounds',
     }).catch(() => ({ results: [] as Bo3Game[] }));
     for (const game of page.results ?? []) {
-      const rows: PistolRound[] = [];
+      const pistolRows: PistolRound[] = [];
+      const planted = new Map<string, number>();
       for (const round of game.game_rounds ?? []) {
         for (const clan of round.game_round_team_clans ?? []) {
-          if (!clan.pistol_round) continue;
-          rows.push({
-            name: clan.clan_name ?? '',
-            win: clan.win === 1 || clan.win === true,
-          });
+          const name = clan.clan_name ?? '';
+          if (clan.pistol_round) {
+            pistolRows.push({
+              name,
+              win: clan.win === 1 || clan.win === true,
+            });
+          }
+          if (!name) continue;
+          planted.set(name, (planted.get(name) ?? 0) + (clan.bomb_plants ?? 0));
         }
       }
-      rounds.set(game.id, rows);
+      pistols.set(game.id, pistolRows);
+      plants.set(
+        game.id,
+        [...planted.entries()].map(([name, value]) => ({ name, value })),
+      );
     }
   }
-  return rounds;
+  return { pistols, plants };
+}
+
+interface WeaponStatLine {
+  weapon_name?: string;
+  weapon_slug?: string;
+  kills_sum?: number;
+}
+
+interface GameWeaponRow {
+  clan_name?: string;
+  steam_profile?: { player_weapons_stats?: WeaponStatLine[] };
+}
+
+function isKnifeWeapon(line: WeaponStatLine): boolean {
+  const slug = (line.weapon_slug ?? '').toLowerCase();
+  const name = (line.weapon_name ?? '').toLowerCase();
+  return slug === 'knife' || name === 'knife';
+}
+
+function isZeusWeapon(line: WeaponStatLine): boolean {
+  const slug = (line.weapon_slug ?? '').toLowerCase();
+  const name = (line.weapon_name ?? '').toLowerCase();
+  return slug.includes('zeus') || name.includes('zeus') || slug.includes('taser') || name.includes('taser');
+}
+
+async function loadWeaponKills(ids: number[]): Promise<Map<number, ClanWeapons[]>> {
+  const weapons = new Map<number, ClanWeapons[]>();
+  const unique = [...new Set(ids)];
+  for (const id of unique) {
+    let rows: GameWeaponRow[] = [];
+    try {
+      rows = await bo3Get<GameWeaponRow[]>(`games/${id}/weapons_stats`);
+    } catch {
+      continue;
+    }
+    const byClan = new Map<string, ClanWeapons>();
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const name = row.clan_name ?? '';
+      if (!name) continue;
+      const current = byClan.get(name) ?? { name, knife: 0, zeus: 0 };
+      for (const line of row.steam_profile?.player_weapons_stats ?? []) {
+        const kills = line.kills_sum ?? 0;
+        if (isKnifeWeapon(line)) current.knife += kills;
+        if (isZeusWeapon(line)) current.zeus += kills;
+      }
+      byClan.set(name, current);
+    }
+    weapons.set(id, [...byClan.values()]);
+  }
+  return weapons;
 }
 
 function teamRecord(
@@ -706,6 +827,8 @@ function buildMaps(
   teamMaps: Map<number, TeamMapAppearance[]>,
   pistols: Map<number, PistolRound[]>,
   grenadeAverages: Map<string, MapGrenadeAverage>,
+  plants: Map<number, NamedValue[]>,
+  weapons: Map<number, ClanWeapons[]>,
 ): MapStats[] {
   const team1Id = match.team1?.id ?? match.team1_id ?? 0;
   const team2Id = match.team2?.id ?? match.team2_id ?? 0;
@@ -713,6 +836,12 @@ function buildMaps(
     .filter((game) => game.map_name)
     .sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
   const exclude = new Set((match.games ?? []).map((game) => game.id));
+  const specialFor = (mapName: string, teamId: number, team: Bo3Team | null | undefined) =>
+    teamSpecials(teamMaps.get(teamId) ?? [], mapName, exclude, scores, plants, weapons, {
+      id: teamId,
+      name: team?.name ?? '',
+      slug: team?.slug ?? '',
+    });
   const formFor = (mapName: string): [TeamMapRecord, TeamMapRecord] => [
     teamRecord(teamMaps.get(team1Id) ?? [], mapName, exclude, scores, pistols, {
       id: team1Id,
@@ -761,8 +890,14 @@ function buildMaps(
       statMode: 'map' as const,
       teamStats: [placeholderTeam(teams[0], outcome), placeholderTeam(teams[1], outcome)],
       grenades: [
-        teamGrenades(rosters[0], histories, game.map_name ?? '', exclude, scores),
-        teamGrenades(rosters[1], histories, game.map_name ?? '', exclude, scores),
+        {
+          ...teamGrenades(rosters[0], histories, game.map_name ?? '', exclude, scores),
+          ...specialFor(game.map_name ?? '', team1Id, match.team1),
+        },
+        {
+          ...teamGrenades(rosters[1], histories, game.map_name ?? '', exclude, scores),
+          ...specialFor(game.map_name ?? '', team2Id, match.team2),
+        },
       ],
       grenadeAverage: grenadeAverages.get(mapKey(game.map_name)),
       form: formFor(game.map_name ?? ''),
@@ -788,8 +923,14 @@ function buildMaps(
       placeholderTeam(teams[1], forecastOutcome),
     ],
     grenades: [
-      teamGrenades(rosters[0], histories, key, exclude, scores),
-      teamGrenades(rosters[1], histories, key, exclude, scores),
+      {
+        ...teamGrenades(rosters[0], histories, key, exclude, scores),
+        ...specialFor(key, team1Id, match.team1),
+      },
+      {
+        ...teamGrenades(rosters[1], histories, key, exclude, scores),
+        ...specialFor(key, team2Id, match.team2),
+      },
     ],
     grenadeAverage: grenadeAverages.get(key),
     form: formFor(key),
@@ -947,7 +1088,8 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       );
     }
   }
-  const pistols = await loadPistolRounds(pistolIds);
+  const { pistols, plants } = await loadRoundFacts(pistolIds);
+  const weapons = await loadWeaponKills(pistolIds);
   const playedIds = new Set(selected.flatMap((match) => (match.games ?? []).map((game) => game.id)));
   const grenadeAverages = new Map<string, MapGrenadeAverage>();
   for (const key of MAP_POOL) {
@@ -959,15 +1101,19 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
   const mapBoard: MapBoardRow[] = MAP_POOL.flatMap((key) => {
     const grenades = grenadeAverages.get(key) ?? { heKills: null, fireKills: null, teamsUsed: 0 };
     const totals: number[] = [];
+    const bombs: number[] = [];
+    const knives: number[] = [];
+    const zeuses: number[] = [];
     for (const [teamId, games] of teamMaps) {
       const team = teamsById.get(teamId);
       if (!team) continue;
-      const record = teamRecord(games, key, playedIds, scores, pistols, {
-        id: team.id,
-        name: team.name,
-        slug: team.slug,
-      });
+      const side = { id: team.id, name: team.name, slug: team.slug };
+      const record = teamRecord(games, key, playedIds, scores, pistols, side);
       if (record.averageTotal != null) totals.push(record.averageTotal);
+      const special = teamSpecials(games, key, playedIds, scores, plants, weapons, side);
+      if (special.bombPlants != null) bombs.push(special.bombPlants);
+      if (special.knifeKills != null) knives.push(special.knifeKills);
+      if (special.zeusKills != null) zeuses.push(special.zeusKills);
     }
     const row: MapBoardRow = {
       mapName: mapTitle(key),
@@ -976,6 +1122,9 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       grenadeTeams: grenades.teamsUsed,
       averageTotal: mean(totals),
       totalTeams: totals.length,
+      bombPlants: mean(bombs),
+      knifeKills: mean(knives),
+      zeusKills: mean(zeuses),
     };
     if (row.heKills == null && row.fireKills == null && row.averageTotal == null) return [];
     return [row];
@@ -988,7 +1137,18 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       rosters.get(match.team1!.id) ?? [],
       rosters.get(match.team2!.id) ?? [],
     ];
-    const maps = buildMaps(match, teams, rosterPair, histories, scores, teamMaps, pistols, grenadeAverages);
+    const maps = buildMaps(
+      match,
+      teams,
+      rosterPair,
+      histories,
+      scores,
+      teamMaps,
+      pistols,
+      grenadeAverages,
+      plants,
+      weapons,
+    );
     const liveMap = maps.find((map) => map.status === 'live');
     return {
       id: match.slug,
