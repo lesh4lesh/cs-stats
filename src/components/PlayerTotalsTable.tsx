@@ -36,7 +36,9 @@ function cellClass(
   otherBest: number | null,
 ): string {
   const shown = shownValue(value);
-  if (shown == null || ownBest == null || shown !== ownBest) return 'stats-table__proj';
+  if (shown == null || shown === 0 || ownBest == null || ownBest === 0 || shown !== ownBest) {
+    return 'stats-table__proj';
+  }
   if (otherBest != null && ownBest < otherBest) return 'stats-table__proj is-best is-best--lower';
   return 'stats-table__proj is-best';
 }
