@@ -6,9 +6,28 @@ interface PlayerTotalsTableProps {
   mapName: string;
 }
 
+function shownValue(value: number | null | undefined): number | null {
+  if (value == null) return null;
+  return Math.round(value * 10) / 10;
+}
+
 function formatValue(value: number | null | undefined): string {
-  if (value == null) return '—';
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  const shown = shownValue(value);
+  if (shown == null) return '—';
+  return Number.isInteger(shown) ? String(shown) : shown.toFixed(1);
+}
+
+function columnBest(
+  players: PlayerMapStats[],
+  key: 'kills' | 'awpKills' | 'headshots',
+): number | null {
+  let best: number | null = null;
+  for (const row of players) {
+    const value = shownValue(row.projection?.[key]);
+    if (value == null) continue;
+    if (best == null || value > best) best = value;
+  }
+  return best;
 }
 
 export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTableProps) {
@@ -21,6 +40,14 @@ export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTable
     const bKills = b.projection?.kills ?? -1;
     return bKills - aKills;
   });
+
+  const bestKills = columnBest(sorted, 'kills');
+  const bestAwp = columnBest(sorted, 'awpKills');
+  const bestHeadshots = columnBest(sorted, 'headshots');
+  const cellClass = (value: number | null | undefined, best: number | null) => {
+    const shown = shownValue(value);
+    return shown != null && shown === best ? 'stats-table__proj is-best' : 'stats-table__proj';
+  };
 
   return (
     <section className="player-stats" aria-label={`Тоталы игроков, ${mapName}`}>
@@ -43,9 +70,15 @@ export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTable
                   {rows.map((row) => (
                     <tr key={row.player.id}>
                       <td className="stats-table__player">{row.player.name}</td>
-                      <td className="stats-table__proj">{formatValue(row.projection?.kills)}</td>
-                      <td className="stats-table__proj">{formatValue(row.projection?.awpKills)}</td>
-                      <td className="stats-table__proj">{formatValue(row.projection?.headshots)}</td>
+                      <td className={cellClass(row.projection?.kills, bestKills)}>
+                        {formatValue(row.projection?.kills)}
+                      </td>
+                      <td className={cellClass(row.projection?.awpKills, bestAwp)}>
+                        {formatValue(row.projection?.awpKills)}
+                      </td>
+                      <td className={cellClass(row.projection?.headshots, bestHeadshots)}>
+                        {formatValue(row.projection?.headshots)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
