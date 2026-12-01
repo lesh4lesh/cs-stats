@@ -5,37 +5,53 @@ interface TeamGrenadeStripProps {
   grenades: [TeamGrenadeTotals, TeamGrenadeTotals];
 }
 
-function formatValue(value: number | null): string {
+function formatValue(value: number | null | undefined): string {
   if (value == null) return '—';
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
+function formatCount(total: number | null | undefined, average: number | null | undefined): string {
+  if (total == null && average == null) return '—';
+  if (total == null) return formatValue(average);
+  if (average == null) return formatValue(total);
+  return `${formatValue(total)} (${formatValue(average)})`;
+}
+
 export function TeamGrenadeStrip({ teams, grenades }: TeamGrenadeStripProps) {
   return (
-    <div className="grenade-strip" aria-label="Гранаты команды на карте">
-      {teams.map((team, index) => {
-        const line = grenades[index]!;
-        return (
-          <div className="grenade-strip__team" key={team.id}>
-            <span className="grenade-strip__name">{team.shortName}</span>
-            <span>
-              Осколочные <strong>{formatValue(line.heKills)}</strong>
-            </span>
-            <span>
-              Зажигательные <strong>{formatValue(line.fireKills)}</strong>
-            </span>
-            <span>
-              Бомбы <strong>{formatValue(line.bombPlants ?? null)}</strong>
-            </span>
-            <span>
-              Нож <strong>{formatValue(line.knifeKills ?? null)}</strong>
-            </span>
-            <span>
-              Zeus <strong>{formatValue(line.zeusKills ?? null)}</strong>
-            </span>
-          </div>
-        );
-      })}
-    </div>
+    <section className="team-counts" aria-label="Гранаты, нож и Zeus">
+      <div className="table-wrap">
+        <table className="stats-table team-counts__table">
+          <thead>
+            <tr>
+              <th>Команда</th>
+              <th>Осколочные</th>
+              <th>Зажигательные</th>
+              <th>Бомбы</th>
+              <th>Нож</th>
+              <th>Zeus</th>
+            </tr>
+          </thead>
+          <tbody>
+            {teams.map((team, index) => {
+              const line = grenades[index]!;
+              return (
+                <tr key={team.id}>
+                  <td className="stats-table__player">{team.shortName}</td>
+                  <td className="stats-table__proj">{formatCount(line.heTotal, line.heKills)}</td>
+                  <td className="stats-table__proj">{formatCount(line.fireTotal, line.fireKills)}</td>
+                  <td className="stats-table__proj">{formatValue(line.bombPlants)}</td>
+                  <td className="stats-table__proj">{formatCount(line.knifeTotal, line.knifeKills)}</td>
+                  <td className="stats-table__proj">{formatCount(line.zeusTotal, line.zeusKills)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="table-legend">
+        Осколочные, зажигательные, нож и Zeus: сумма за выборку, в скобках среднее за карту.
+      </p>
+    </section>
   );
 }

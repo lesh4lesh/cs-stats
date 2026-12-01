@@ -449,6 +449,8 @@ function teamGrenades(
 ): TeamGrenadeTotals {
   let he = 0;
   let fire = 0;
+  let heTotal = 0;
+  let fireTotal = 0;
   let mapsUsed = 0;
   let players = 0;
   for (const player of roster) {
@@ -456,15 +458,21 @@ function teamGrenades(
     if (!history) continue;
     const sample = regulationSample(history, mapName, exclude, scores);
     if (sample.length === 0) continue;
+    const heValues = sample.map((game) => history.heByGame.get(game.game_id) ?? 0);
+    const fireValues = sample.map((game) => history.fireByGame.get(game.game_id) ?? 0);
     players += 1;
     mapsUsed = Math.max(mapsUsed, sample.length);
-    he += mean(sample.map((game) => history.heByGame.get(game.game_id) ?? 0)) ?? 0;
-    fire += mean(sample.map((game) => history.fireByGame.get(game.game_id) ?? 0)) ?? 0;
+    he += mean(heValues) ?? 0;
+    fire += mean(fireValues) ?? 0;
+    heTotal += heValues.reduce((sum, value) => sum + value, 0);
+    fireTotal += fireValues.reduce((sum, value) => sum + value, 0);
   }
-  if (players === 0) return { heKills: null, fireKills: null, mapsUsed: 0 };
+  if (players === 0) return { heKills: null, fireKills: null, heTotal: null, fireTotal: null, mapsUsed: 0 };
   return {
     heKills: Math.round(he * 10) / 10,
     fireKills: Math.round(fire * 10) / 10,
+    heTotal: Math.round(heTotal * 10) / 10,
+    fireTotal: Math.round(fireTotal * 10) / 10,
     mapsUsed,
   };
 }
@@ -537,6 +545,12 @@ function meanKnown(values: Array<number | null>): number | null {
   return mean(values.filter((value): value is number => value != null));
 }
 
+function sumKnown(values: Array<number | null>): number | null {
+  const known = values.filter((value): value is number => value != null);
+  if (known.length === 0) return null;
+  return Math.round(known.reduce((sum, value) => sum + value, 0) * 10) / 10;
+}
+
 function teamSpecials(
   games: TeamMapAppearance[],
   mapName: string,
@@ -545,13 +559,25 @@ function teamSpecials(
   plants: Map<number, NamedValue[]>,
   weapons: Map<number, ClanWeapons[]>,
   team: { id: number; name: string; slug: string },
-): { bombPlants: number | null; knifeKills: number | null; zeusKills: number | null } {
+): {
+  bombPlants: number | null;
+  knifeKills: number | null;
+  knifeTotal: number | null;
+  zeusKills: number | null;
+  zeusTotal: number | null;
+} {
   const sample = regulationAppearances(games, mapName, exclude, scores, team);
-  if (sample.length === 0) return { bombPlants: null, knifeKills: null, zeusKills: null };
+  const knives = sample.map((game) => clanWeapons(weapons.get(game.gameId), team, 'knife'));
+  const zeuses = sample.map((game) => clanWeapons(weapons.get(game.gameId), team, 'zeus'));
+  if (sample.length === 0) {
+    return { bombPlants: null, knifeKills: null, knifeTotal: null, zeusKills: null, zeusTotal: null };
+  }
   return {
     bombPlants: meanKnown(sample.map((game) => clanValue(plants.get(game.gameId), team))),
-    knifeKills: meanKnown(sample.map((game) => clanWeapons(weapons.get(game.gameId), team, 'knife'))),
-    zeusKills: meanKnown(sample.map((game) => clanWeapons(weapons.get(game.gameId), team, 'zeus'))),
+    knifeKills: meanKnown(knives),
+    knifeTotal: sumKnown(knives),
+    zeusKills: meanKnown(zeuses),
+    zeusTotal: sumKnown(zeuses),
   };
 }
 
@@ -1193,10 +1219,12 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
   const weapons = await loadWeaponKills(pistolIds);
   const playedIds = new Set(selected.flatMap((match) => (match.games ?? []).map((game) => game.id)));
   const grenadeAverages = new Map<string, MapGrenadeAverage>();
+  const grenadeLines = new Map<string, TeamGrenadeTotals[]>();
   for (const key of MAP_POOL) {
     const lines = [...rosters.values()].map((roster) =>
       teamGrenades(roster, histories, key, playedIds, scores),
     );
+    grenadeLines.set(key, lines);
     grenadeAverages.set(key, grenadeAverage(lines));
   }
   const mapBoard: MapBoardRow[] = MAP_POOL.flatMap((key) => {
@@ -1204,7 +1232,9 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
     const totals: number[] = [];
     const bombs: number[] = [];
     const knives: number[] = [];
+    const knifeTotals: number[] = [];
     const zeuses: number[] = [];
+    const zeusTotals: number[] = [];
     const seen = new Map<number, TeamMapAppearance>();
     for (const [teamId, games] of teamMaps) {
       const team = teamsById.get(teamId);
@@ -1215,7 +1245,9 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       const special = teamSpecials(games, key, playedIds, scores, plants, weapons, side);
       if (special.bombPlants != null) bombs.push(special.bombPlants);
       if (special.knifeKills != null) knives.push(special.knifeKills);
+      if (special.knifeTotal != null) knifeTotals.push(special.knifeTotal);
       if (special.zeusKills != null) zeuses.push(special.zeusKills);
+      if (special.zeusTotal != null) zeusTotals.push(special.zeusTotal);
       for (const game of regulationAppearances(games, key, playedIds, scores, side)) {
         const previous = seen.get(game.gameId);
         if (!previous || Date.parse(game.playedAt) > Date.parse(previous.playedAt)) seen.set(game.gameId, game);
@@ -1249,16 +1281,21 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
         }
       }
     }
+    const lines = grenadeLines.get(key) ?? [];
     const row: MapBoardRow = {
       mapName: mapTitle(key),
       heKills: grenades.heKills,
       fireKills: grenades.fireKills,
+      heTotal: sumKnown(lines.map((line) => line.heTotal ?? null)),
+      fireTotal: sumKnown(lines.map((line) => line.fireTotal ?? null)),
       grenadeTeams: grenades.teamsUsed,
       averageTotal: mean(totals),
       totalTeams: totals.length,
       bombPlants: mean(bombs),
       knifeKills: mean(knives),
+      knifeTotal: sumKnown(knifeTotals),
       zeusKills: mean(zeuses),
+      zeusTotal: sumKnown(zeusTotals),
       ctWinRate: sideRate(ctWon, ctPlayed),
       tWinRate: sideRate(tWon, tPlayed),
       popularScore: popularScore(fullScores),

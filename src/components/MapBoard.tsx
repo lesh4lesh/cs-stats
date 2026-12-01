@@ -13,6 +13,13 @@ function formatRate(value: number | null): string {
   return value == null ? '—' : `${value}%`;
 }
 
+function formatCount(total: number | null, average: number | null): string {
+  if (total == null && average == null) return '—';
+  if (total == null) return formatValue(average);
+  if (average == null) return formatValue(total);
+  return `${formatValue(total)} (${formatValue(average)})`;
+}
+
 export function MapBoard({ rows }: MapBoardProps) {
   if (rows.length === 0) {
     return <p className="empty-state">По картам пока нет выборки.</p>;
@@ -37,11 +44,11 @@ export function MapBoard({ rows }: MapBoardProps) {
             {rows.map((row) => (
               <tr key={row.mapName}>
                 <td className="stats-table__player">{row.mapName}</td>
-                <td className="stats-table__proj">{formatValue(row.heKills)}</td>
-                <td className="stats-table__proj">{formatValue(row.fireKills)}</td>
+                <td className="stats-table__proj">{formatCount(row.heTotal, row.heKills)}</td>
+                <td className="stats-table__proj">{formatCount(row.fireTotal, row.fireKills)}</td>
                 <td className="stats-table__proj">{formatValue(row.bombPlants)}</td>
-                <td className="stats-table__proj">{formatValue(row.knifeKills)}</td>
-                <td className="stats-table__proj">{formatValue(row.zeusKills)}</td>
+                <td className="stats-table__proj">{formatCount(row.knifeTotal, row.knifeKills)}</td>
+                <td className="stats-table__proj">{formatCount(row.zeusTotal, row.zeusKills)}</td>
                 <td className="stats-table__proj">{formatValue(row.averageTotal)}</td>
               </tr>
             ))}
@@ -75,10 +82,9 @@ export function MapBoard({ rows }: MapBoardProps) {
         </table>
       </div>
       <p className="table-legend">
-        Среднее среди команд на доске, без овертайма. Бомбы — установки за карту. Нож и Zeus —
-        убийства команды. Тотал — среднее число раундов. КТ и Т — доля выигранных раундов на
-        стороне. Счёт — самый частый итог, первым идёт победитель. Счёт КТ и Т — самый частый
-        счёт этой стороны.
+        Без овертайма. Осколочные, зажигательные, нож и Zeus: сумма по командам, в скобках среднее
+        за карту. Бомбы и тотал — среднее. КТ и Т — доля выигранных раундов на стороне. Счёт —
+        самый частый итог, первым идёт победитель.
       </p>
     </section>
   );

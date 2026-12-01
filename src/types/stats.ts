@@ -67,13 +67,21 @@ export interface PlayerMapStats {
 export interface TeamGrenadeTotals {
   heKills: number | null;
   fireKills: number | null;
+  /** Sum of HE kills on the sampled maps. */
+  heTotal?: number | null;
+  /** Sum of fire kills on the sampled maps. */
+  fireTotal?: number | null;
   mapsUsed: number;
   /** Mean bomb plants on the team's recent regulation maps. */
   bombPlants?: number | null;
   /** Mean knife kills on those maps. */
   knifeKills?: number | null;
+  /** Sum of knife kills on the sampled maps. */
+  knifeTotal?: number | null;
   /** Mean Zeus kills on those maps. */
   zeusKills?: number | null;
+  /** Sum of Zeus kills on the sampled maps. */
+  zeusTotal?: number | null;
 }
 
 /** Mean of those team totals across every team that has a sample on the map. */
@@ -159,13 +167,17 @@ export interface MapBoardRow {
   mapName: string;
   heKills: number | null;
   fireKills: number | null;
+  heTotal: number | null;
+  fireTotal: number | null;
   grenadeTeams: number;
   /** Mean round total on regulation maps. */
   averageTotal: number | null;
   totalTeams: number;
   bombPlants: number | null;
   knifeKills: number | null;
+  knifeTotal: number | null;
   zeusKills: number | null;
+  zeusTotal: number | null;
   /** Round win rate of the CT side on this map, in percent. */
   ctWinRate: number | null;
   /** Round win rate of the T side on this map, in percent. */
