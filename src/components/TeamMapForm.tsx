@@ -42,7 +42,6 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
               <th>Пистолеты</th>
               <th>КТ</th>
               <th>Т</th>
-              <th>Счёт</th>
             </tr>
           </thead>
           <tbody>
@@ -62,7 +61,6 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
                   <td className="stats-table__proj">{pistols}</td>
                   <td className="stats-table__proj">{formatRate(record.ctWinRate)}</td>
                   <td className="stats-table__proj">{formatRate(record.tWinRate)}</td>
-                  <td className="stats-table__proj">{record.popularScore ?? '—'}</td>
                 </tr>
               );
             })}
@@ -106,7 +104,7 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
       </div>
       <p className="map-form__note">
         Последние 5 карт. Овертайм отмечен «ОТ» и не входит в проценты, тотал и прогнозы.
-        КТ и Т — доля выигранных раундов на стороне. Счёт — самый частый на этих картах.
+        КТ и Т — доля выигранных раундов на стороне.
       </p>
     </section>
   );
