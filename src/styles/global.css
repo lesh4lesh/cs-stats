@@ -690,6 +690,12 @@ code {
   box-shadow: inset 0 0 0 1px rgba(183, 243, 91, 0.45);
 }
 
+.stats-table__proj.is-best--lower {
+  color: #f0a0a0;
+  background: rgba(240, 160, 160, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(240, 160, 160, 0.5);
+}
+
 .stats-table td:nth-child(n + 3),
 .stats-table--compact td:nth-child(n + 2) {
   font-family: var(--font-display);

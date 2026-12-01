@@ -17,17 +17,28 @@ function formatValue(value: number | null | undefined): string {
   return Number.isInteger(shown) ? String(shown) : shown.toFixed(1);
 }
 
-function columnBest(
-  players: PlayerMapStats[],
-  key: 'kills' | 'awpKills' | 'headshots',
-): number | null {
+type StatKey = 'kills' | 'awpKills' | 'headshots';
+
+function teamBest(players: PlayerMapStats[], teamId: string, key: StatKey): number | null {
   let best: number | null = null;
   for (const row of players) {
+    if (row.player.teamId !== teamId) continue;
     const value = shownValue(row.projection?.[key]);
     if (value == null) continue;
     if (best == null || value > best) best = value;
   }
   return best;
+}
+
+function cellClass(
+  value: number | null | undefined,
+  ownBest: number | null,
+  otherBest: number | null,
+): string {
+  const shown = shownValue(value);
+  if (shown == null || ownBest == null || shown !== ownBest) return 'stats-table__proj';
+  if (otherBest != null && ownBest < otherBest) return 'stats-table__proj is-best is-best--lower';
+  return 'stats-table__proj is-best';
 }
 
 export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTableProps) {
@@ -41,19 +52,14 @@ export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTable
     return bKills - aKills;
   });
 
-  const bestKills = columnBest(sorted, 'kills');
-  const bestAwp = columnBest(sorted, 'awpKills');
-  const bestHeadshots = columnBest(sorted, 'headshots');
-  const cellClass = (value: number | null | undefined, best: number | null) => {
-    const shown = shownValue(value);
-    return shown != null && shown === best ? 'stats-table__proj is-best' : 'stats-table__proj';
-  };
+  const bestFor = (teamId: string, key: StatKey) => teamBest(sorted, teamId, key);
 
   return (
     <section className="player-stats" aria-label={`Тоталы игроков, ${mapName}`}>
       <div className="roster-split">
-        {teams.map((team) => {
+        {teams.map((team, teamIndex) => {
           const rows = sorted.filter((row) => row.player.teamId === team.id);
+          const other = teams[teamIndex === 0 ? 1 : 0];
           return (
             <div className="table-wrap" key={team.id}>
               <table className="stats-table stats-table--compact">
@@ -70,13 +76,31 @@ export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTable
                   {rows.map((row) => (
                     <tr key={row.player.id}>
                       <td className="stats-table__player">{row.player.name}</td>
-                      <td className={cellClass(row.projection?.kills, bestKills)}>
+                      <td
+                        className={cellClass(
+                          row.projection?.kills,
+                          bestFor(team.id, 'kills'),
+                          bestFor(other.id, 'kills'),
+                        )}
+                      >
                         {formatValue(row.projection?.kills)}
                       </td>
-                      <td className={cellClass(row.projection?.awpKills, bestAwp)}>
+                      <td
+                        className={cellClass(
+                          row.projection?.awpKills,
+                          bestFor(team.id, 'awpKills'),
+                          bestFor(other.id, 'awpKills'),
+                        )}
+                      >
                         {formatValue(row.projection?.awpKills)}
                       </td>
-                      <td className={cellClass(row.projection?.headshots, bestHeadshots)}>
+                      <td
+                        className={cellClass(
+                          row.projection?.headshots,
+                          bestFor(team.id, 'headshots'),
+                          bestFor(other.id, 'headshots'),
+                        )}
+                      >
                         {formatValue(row.projection?.headshots)}
                       </td>
                     </tr>
