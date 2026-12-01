@@ -138,6 +138,17 @@ export interface MapStats {
   playerStats: PlayerMapStats[];
 }
 
+/** Averages on one map across every team on the board. */
+export interface MapBoardRow {
+  mapName: string;
+  heKills: number | null;
+  fireKills: number | null;
+  grenadeTeams: number;
+  /** Mean round total on regulation maps. */
+  averageTotal: number | null;
+  totalTeams: number;
+}
+
 export interface LiveMatch {
   id: string;
   eventName: string;
@@ -151,6 +162,8 @@ export interface LiveMatch {
   seriesScore: { team1: number; team2: number };
   currentMapId: string | null;
   maps: MapStats[];
+  /** Same table on every match: map-wide grenade and round averages. */
+  mapBoard?: MapBoardRow[];
 }
 
 export interface MatchListItem {

@@ -8,6 +8,7 @@ import type {
   MatchStatus,
   PlayerMapStats,
   PlayerSideStats,
+  MapBoardRow,
   MapGrenadeAverage,
   TeamGrenadeTotals,
   TeamMapGame,
@@ -955,6 +956,30 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
     );
     grenadeAverages.set(key, grenadeAverage(lines));
   }
+  const mapBoard: MapBoardRow[] = MAP_POOL.flatMap((key) => {
+    const grenades = grenadeAverages.get(key) ?? { heKills: null, fireKills: null, teamsUsed: 0 };
+    const totals: number[] = [];
+    for (const [teamId, games] of teamMaps) {
+      const team = teamsById.get(teamId);
+      if (!team) continue;
+      const record = teamRecord(games, key, playedIds, scores, pistols, {
+        id: team.id,
+        name: team.name,
+        slug: team.slug,
+      });
+      if (record.averageTotal != null) totals.push(record.averageTotal);
+    }
+    const row: MapBoardRow = {
+      mapName: mapTitle(key),
+      heKills: grenades.heKills,
+      fireKills: grenades.fireKills,
+      grenadeTeams: grenades.teamsUsed,
+      averageTotal: mean(totals),
+      totalTeams: totals.length,
+    };
+    if (row.heKills == null && row.fireKills == null && row.averageTotal == null) return [];
+    return [row];
+  });
   const updatedAt = new Date(now).toISOString();
 
   return selected.map((match) => {
@@ -978,6 +1003,7 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       },
       currentMapId: liveMap?.mapId ?? maps[0]?.mapId ?? null,
       maps,
+      mapBoard,
     };
   });
 }

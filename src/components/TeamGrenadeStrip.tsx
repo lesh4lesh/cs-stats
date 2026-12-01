@@ -1,16 +1,8 @@
-import type { MapGrenadeAverage, TeamGrenadeTotals, TeamRef } from '../types/stats';
+import type { TeamGrenadeTotals, TeamRef } from '../types/stats';
 
 interface TeamGrenadeStripProps {
   teams: [TeamRef, TeamRef];
   grenades: [TeamGrenadeTotals, TeamGrenadeTotals];
-  average?: MapGrenadeAverage;
-}
-
-function teamsLabel(count: number): string {
-  const mod10 = count % 10;
-  const mod100 = count % 100;
-  if (mod10 === 1 && mod100 !== 11) return `${count} команды`;
-  return `${count} команд`;
 }
 
 function formatValue(value: number | null): string {
@@ -18,7 +10,7 @@ function formatValue(value: number | null): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
-export function TeamGrenadeStrip({ teams, grenades, average }: TeamGrenadeStripProps) {
+export function TeamGrenadeStrip({ teams, grenades }: TeamGrenadeStripProps) {
   return (
     <div className="grenade-strip" aria-label="Гранаты команды на карте">
       {teams.map((team, index) => {
@@ -35,14 +27,6 @@ export function TeamGrenadeStrip({ teams, grenades, average }: TeamGrenadeStripP
           </div>
         );
       })}
-      {average ? (
-        <p className="grenade-strip__avg">
-          Среднее среди {teamsLabel(average.teamsUsed)}: осколочные{' '}
-          <strong>{formatValue(average.heKills)}</strong>
-          {' · '}
-          зажигательные <strong>{formatValue(average.fireKills)}</strong>
-        </p>
-      ) : null}
     </div>
   );
 }
