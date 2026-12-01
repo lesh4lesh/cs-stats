@@ -5,20 +5,27 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:api": "tsx server/index.ts",
+    "dev:gotv": "concurrently -k -n api,web -c green,cyan \"GOTV_FIXTURE=1 npm run dev:api\" \"VITE_STATS_PROVIDER=gotv VITE_GOTV_API_BASE=http://127.0.0.1:8787 npm run dev -- --host 127.0.0.1 --port 5173\"",
+    "dev:gotv:relay": "concurrently -k -n api,web -c green,cyan \"npm run dev:api\" \"VITE_STATS_PROVIDER=gotv VITE_GOTV_API_BASE=http://127.0.0.1:8787 npm run dev -- --host 127.0.0.1 --port 5173\"",
+    "typecheck:server": "tsc -p tsconfig.server.json",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
+    "cs2parser": "^3.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^10.0.7",
     "oxlint": "^1.94.0",
+    "tsx": "^4.23.15",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
   }
