@@ -63,6 +63,8 @@ interface Bo3Game {
   map_name?: string | null;
   winner_clan_score?: number | null;
   loser_clan_score?: number | null;
+  winner_clan_name?: string | null;
+  loser_clan_name?: string | null;
   winner_team_clan?: { team_id?: number } | null;
   loser_team_clan?: { team_id?: number } | null;
 }
@@ -331,6 +333,8 @@ interface GameScore {
   hi: number;
   lo: number;
   winnerTeamId: number | null;
+  winnerName: string;
+  loserName: string;
 }
 
 interface TeamMapAppearance {
@@ -372,6 +376,8 @@ async function loadScores(ids: number[]): Promise<Map<number, GameScore>> {
         hi: game.winner_clan_score,
         lo: game.loser_clan_score,
         winnerTeamId: game.winner_team_clan?.team_id ?? null,
+        winnerName: game.winner_clan_name ?? '',
+        loserName: game.loser_clan_name ?? '',
       });
     }
   }
@@ -487,12 +493,25 @@ async function loadTeamMaps(slug: string): Promise<TeamMapAppearance[]> {
   return games;
 }
 
+function compactName(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function nameMatches(clanName: string, teamName: string, slug: string): boolean {
+  const clan = compactName(clanName);
+  const name = compactName(teamName);
+  const token = compactName(slug.replace(/^the-/, ''));
+  if (!clan) return false;
+  if (name && (clan === name || clan.includes(name) || name.includes(clan))) return true;
+  return token.length >= 3 && (clan.includes(token) || token.includes(clan));
+}
+
 function teamRecord(
   games: TeamMapAppearance[],
   mapName: string,
   exclude: Set<number>,
   scores: Map<number, GameScore>,
-  teamId: number,
+  team: { id: number; name: string; slug: string },
 ): TeamMapRecord {
   const sample = games
     .filter((game) => game.mapKey === mapKey(mapName) && !exclude.has(game.gameId))
@@ -503,7 +522,12 @@ function teamRecord(
     })
     .filter((game) => {
       const score = scores.get(game.gameId);
-      if (!score || score.winnerTeamId == null) return false;
+      if (!score) return false;
+      const known =
+        score.winnerTeamId === team.id ||
+        nameMatches(score.winnerName, team.name, team.slug) ||
+        nameMatches(score.loserName, team.name, team.slug);
+      if (!known) return false;
       const rounds = score.hi + score.lo;
       if (rounds < MIN_ROUNDS) return false;
       return !isOvertime(score, rounds);
@@ -512,7 +536,8 @@ function teamRecord(
 
   const rows: TeamMapGame[] = sample.map((game) => {
     const score = scores.get(game.gameId)!;
-    const won = score.winnerTeamId === teamId;
+    const won =
+      score.winnerTeamId === team.id || nameMatches(score.winnerName, team.name, team.slug);
     return {
       opponent: shortName(game.opponent || '—', game.opponentSlug || 'x'),
       scoreFor: won ? score.hi : score.lo,
@@ -549,8 +574,16 @@ function buildMaps(
     .sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
   const exclude = new Set((match.games ?? []).map((game) => game.id));
   const formFor = (mapName: string): [TeamMapRecord, TeamMapRecord] => [
-    teamRecord(teamMaps.get(team1Id) ?? [], mapName, exclude, scores, team1Id),
-    teamRecord(teamMaps.get(team2Id) ?? [], mapName, exclude, scores, team2Id),
+    teamRecord(teamMaps.get(team1Id) ?? [], mapName, exclude, scores, {
+      id: team1Id,
+      name: match.team1?.name ?? '',
+      slug: match.team1?.slug ?? '',
+    }),
+    teamRecord(teamMaps.get(team2Id) ?? [], mapName, exclude, scores, {
+      id: team2Id,
+      name: match.team2?.name ?? '',
+      slug: match.team2?.slug ?? '',
+    }),
   ];
   let liveAssigned = match.status !== 'current';
 
@@ -723,6 +756,9 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
   await mapPool([...teamsById.values()], 4, async (team) => {
     teamMaps.set(team.id, await loadTeamMaps(team.slug).catch(() => []));
   });
+  console.log(
+    `[bo3] team maps ${[...teamMaps.entries()].map(([id, games]) => `${id}:${games.length}`).join(' ')}`,
+  );
 
   const candidateIds: number[] = [];
   for (const match of selected) {
