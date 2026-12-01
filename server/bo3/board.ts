@@ -832,10 +832,8 @@ function teamSideSummary(
   scores: Map<number, GameScore>,
   sides: Map<number, SideLine[]>,
   team: { id: number; name: string; slug: string },
-): Pick<TeamMapRecord, 'ctWinRate' | 'tWinRate' | 'popularScore' | 'popularCtScore' | 'popularTScore'> {
+): Pick<TeamMapRecord, 'ctWinRate' | 'tWinRate' | 'popularScore'> {
   const full: string[] = [];
-  const ctScores: string[] = [];
-  const tScores: string[] = [];
   let ctWon = 0;
   let ctPlayed = 0;
   let tWon = 0;
@@ -847,13 +845,10 @@ function teamSideSummary(
     full.push(`${won ? score.hi : score.lo}:${won ? score.lo : score.hi}`);
     for (const line of sides.get(game.gameId) ?? []) {
       if (!nameMatches(line.name, team.name, team.slug)) continue;
-      const text = `${line.won}:${line.played - line.won}`;
       if (line.side === 'CT') {
-        ctScores.push(text);
         ctWon += line.won;
         ctPlayed += line.played;
       } else {
-        tScores.push(text);
         tWon += line.won;
         tPlayed += line.played;
       }
@@ -863,20 +858,13 @@ function teamSideSummary(
     ctWinRate: sideRate(ctWon, ctPlayed),
     tWinRate: sideRate(tWon, tPlayed),
     popularScore: popularScore(full),
-    popularCtScore: popularScore(ctScores),
-    popularTScore: popularScore(tScores),
   };
 }
 
-const EMPTY_SIDES: Pick<
-  TeamMapRecord,
-  'ctWinRate' | 'tWinRate' | 'popularScore' | 'popularCtScore' | 'popularTScore'
-> = {
+const EMPTY_SIDES: Pick<TeamMapRecord, 'ctWinRate' | 'tWinRate' | 'popularScore'> = {
   ctWinRate: null,
   tWinRate: null,
   popularScore: null,
-  popularCtScore: null,
-  popularTScore: null,
 };
 
 function teamRecord(
@@ -1259,8 +1247,6 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       return b.gameNumber - a.gameNumber;
     });
     const fullScores: string[] = [];
-    const ctScores: string[] = [];
-    const tScores: string[] = [];
     let ctWon = 0;
     let ctPlayed = 0;
     let tWon = 0;
@@ -1269,13 +1255,10 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       const score = scores.get(game.gameId);
       if (score) fullScores.push(`${score.hi}:${score.lo}`);
       for (const line of sides.get(game.gameId) ?? []) {
-        const text = `${line.won}:${line.played - line.won}`;
         if (line.side === 'CT') {
-          ctScores.push(text);
           ctWon += line.won;
           ctPlayed += line.played;
         } else {
-          tScores.push(text);
           tWon += line.won;
           tPlayed += line.played;
         }
@@ -1299,8 +1282,6 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       ctWinRate: sideRate(ctWon, ctPlayed),
       tWinRate: sideRate(tWon, tPlayed),
       popularScore: popularScore(fullScores),
-      popularCtScore: popularScore(ctScores),
-      popularTScore: popularScore(tScores),
     };
     if (row.heKills == null && row.fireKills == null && row.averageTotal == null) return [];
     return [row];

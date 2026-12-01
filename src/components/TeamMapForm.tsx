@@ -64,12 +64,6 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
                 <span>
                   Счёт <strong>{record.popularScore ?? '—'}</strong>
                 </span>
-                <span>
-                  Счёт КТ <strong>{record.popularCtScore ?? '—'}</strong>
-                </span>
-                <span>
-                  Счёт Т <strong>{record.popularTScore ?? '—'}</strong>
-                </span>
               </header>
               {record.games.length === 0 ? (
                 <p className="map-form__empty">Нет карт в выборке</p>

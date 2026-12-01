@@ -121,10 +121,6 @@ export interface TeamMapRecord {
   tWinRate: number | null;
   /** Most common final score on the sample, team rounds first. */
   popularScore: string | null;
-  /** Most common CT half, team rounds first. */
-  popularCtScore: string | null;
-  /** Most common T half, team rounds first. */
-  popularTScore: string | null;
   games: TeamMapGame[];
 }
 
@@ -184,10 +180,6 @@ export interface MapBoardRow {
   tWinRate: number | null;
   /** Most common final score, winner rounds first. */
   popularScore: string | null;
-  /** Most common CT half, CT rounds first. */
-  popularCtScore: string | null;
-  /** Most common T half, T rounds first. */
-  popularTScore: string | null;
 }
 
 export interface LiveMatch {

@@ -63,8 +63,6 @@ export function MapBoard({ rows }: MapBoardProps) {
               <th>КТ</th>
               <th>Т</th>
               <th>Счёт</th>
-              <th>Счёт КТ</th>
-              <th>Счёт Т</th>
             </tr>
           </thead>
           <tbody>
@@ -74,8 +72,6 @@ export function MapBoard({ rows }: MapBoardProps) {
                 <td className="stats-table__proj">{formatRate(row.ctWinRate)}</td>
                 <td className="stats-table__proj">{formatRate(row.tWinRate)}</td>
                 <td className="stats-table__proj">{row.popularScore ?? '—'}</td>
-                <td className="stats-table__proj">{row.popularCtScore ?? '—'}</td>
-                <td className="stats-table__proj">{row.popularTScore ?? '—'}</td>
               </tr>
             ))}
           </tbody>
