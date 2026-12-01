@@ -67,7 +67,13 @@ export function LiveMatchScreen({ match, now }: LiveMatchScreenProps) {
       {mapLevel ? (
         <>
           {map.form ? <TeamMapForm teams={match.teams} form={map.form} /> : null}
-          {map.grenades ? <TeamGrenadeStrip teams={match.teams} grenades={map.grenades} /> : null}
+          {map.grenades ? (
+            <TeamGrenadeStrip
+              teams={match.teams}
+              grenades={map.grenades}
+              average={map.grenadeAverage}
+            />
+          ) : null}
           <PlayerTotalsTable players={map.playerStats} teams={match.teams} mapName={map.mapName} />
         </>
       ) : (

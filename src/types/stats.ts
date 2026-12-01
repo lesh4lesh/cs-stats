@@ -70,6 +70,13 @@ export interface TeamGrenadeTotals {
   mapsUsed: number;
 }
 
+/** Mean of those team totals across every team that has a sample on the map. */
+export interface MapGrenadeAverage {
+  heKills: number | null;
+  fireKills: number | null;
+  teamsUsed: number;
+}
+
 /** One finished map from a team's recent record on this map. */
 export interface TeamMapGame {
   opponent: string;
@@ -120,6 +127,8 @@ export interface MapStats {
    * Order matches `teamStats` / the match teams.
    */
   grenades?: [TeamGrenadeTotals, TeamGrenadeTotals];
+  /** Average HE and fire kills on this map across all teams on the board. */
+  grenadeAverage?: MapGrenadeAverage;
   /**
    * Each team's last maps on this map, plus win rate and average round total.
    * Order matches the match teams.

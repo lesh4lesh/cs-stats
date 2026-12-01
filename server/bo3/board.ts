@@ -8,6 +8,7 @@ import type {
   MatchStatus,
   PlayerMapStats,
   PlayerSideStats,
+  MapGrenadeAverage,
   TeamGrenadeTotals,
   TeamMapGame,
   TeamMapRecord,
@@ -461,6 +462,16 @@ function teamGrenades(
   };
 }
 
+function grenadeAverage(lines: TeamGrenadeTotals[]): MapGrenadeAverage {
+  const he = lines.flatMap((line) => (line.heKills == null ? [] : [line.heKills]));
+  const fire = lines.flatMap((line) => (line.fireKills == null ? [] : [line.fireKills]));
+  return {
+    heKills: mean(he),
+    fireKills: mean(fire),
+    teamsUsed: lines.filter((line) => line.heKills != null || line.fireKills != null).length,
+  };
+}
+
 function actualFor(history: PlayerHistory, gameId: number, status: MatchStatus): MapPlayerTotals | null {
   if (status === 'upcoming') return null;
   const game = history.general.find((row) => row.game_id === gameId);
@@ -693,6 +704,7 @@ function buildMaps(
   scores: Map<number, GameScore>,
   teamMaps: Map<number, TeamMapAppearance[]>,
   pistols: Map<number, PistolRound[]>,
+  grenadeAverages: Map<string, MapGrenadeAverage>,
 ): MapStats[] {
   const team1Id = match.team1?.id ?? match.team1_id ?? 0;
   const team2Id = match.team2?.id ?? match.team2_id ?? 0;
@@ -751,6 +763,7 @@ function buildMaps(
         teamGrenades(rosters[0], histories, game.map_name ?? '', exclude, scores),
         teamGrenades(rosters[1], histories, game.map_name ?? '', exclude, scores),
       ],
+      grenadeAverage: grenadeAverages.get(mapKey(game.map_name)),
       form: formFor(game.map_name ?? ''),
       playerStats: rowsFor(game.map_name ?? '', game.id, status),
     };
@@ -777,6 +790,7 @@ function buildMaps(
       teamGrenades(rosters[0], histories, key, exclude, scores),
       teamGrenades(rosters[1], histories, key, exclude, scores),
     ],
+    grenadeAverage: grenadeAverages.get(key),
     form: formFor(key),
     playerStats: rowsFor(key, null, 'upcoming'),
   }));
@@ -933,6 +947,14 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
     }
   }
   const pistols = await loadPistolRounds(pistolIds);
+  const playedIds = new Set(selected.flatMap((match) => (match.games ?? []).map((game) => game.id)));
+  const grenadeAverages = new Map<string, MapGrenadeAverage>();
+  for (const key of MAP_POOL) {
+    const lines = [...rosters.values()].map((roster) =>
+      teamGrenades(roster, histories, key, playedIds, scores),
+    );
+    grenadeAverages.set(key, grenadeAverage(lines));
+  }
   const updatedAt = new Date(now).toISOString();
 
   return selected.map((match) => {
@@ -941,7 +963,7 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       rosters.get(match.team1!.id) ?? [],
       rosters.get(match.team2!.id) ?? [],
     ];
-    const maps = buildMaps(match, teams, rosterPair, histories, scores, teamMaps, pistols);
+    const maps = buildMaps(match, teams, rosterPair, histories, scores, teamMaps, pistols, grenadeAverages);
     const liveMap = maps.find((map) => map.status === 'live');
     return {
       id: match.slug,
