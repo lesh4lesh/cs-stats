@@ -1,0 +1,659 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import type {
+  LiveMatch,
+  MapOutcome,
+  MapPlayerProjection,
+  MapPlayerTotals,
+  MapStats,
+  MatchStatus,
+  PlayerMapStats,
+  PlayerSideStats,
+  TeamGrenadeTotals,
+  TeamMapStats,
+  TeamRef,
+} from '../../src/types/stats.ts';
+
+const API = 'https://api.bo3.gg/api/v1';
+const SNAPSHOT_URL = new URL('./snapshot.json', import.meta.url);
+const SNAPSHOT_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+const NEXT_HOUR_MS = 60 * 60 * 1000;
+const START_GRACE_MS = 10 * 60 * 1000;
+const MAX_MATCHES = 12;
+const HISTORY_LIMIT = 40;
+const SAMPLE_SIZE = 5;
+const MIN_ROUNDS = 13;
+
+const MAP_POOL = [
+  'mirage',
+  'inferno',
+  'dust2',
+  'nuke',
+  'ancient',
+  'anubis',
+  'train',
+  'overpass',
+  'vertigo',
+  'cache',
+] as const;
+
+const MAP_TITLES: Record<string, string> = {
+  mirage: 'Mirage',
+  inferno: 'Inferno',
+  nuke: 'Nuke',
+  ancient: 'Ancient',
+  anubis: 'Anubis',
+  dust2: 'Dust II',
+  train: 'Train',
+  overpass: 'Overpass',
+  vertigo: 'Vertigo',
+  cache: 'Cache',
+};
+
+interface Bo3Team {
+  id: number;
+  slug: string;
+  name: string;
+}
+
+interface Bo3Game {
+  id: number;
+  number?: number;
+  map_name?: string | null;
+  winner_clan_score?: number | null;
+  loser_clan_score?: number | null;
+  winner_team_clan?: { team_id?: number } | null;
+  loser_team_clan?: { team_id?: number } | null;
+}
+
+interface Bo3Match {
+  id: number;
+  slug: string;
+  status: string;
+  start_date: string;
+  stars?: number;
+  team1_id?: number | null;
+  team2_id?: number | null;
+  team1_score?: number | null;
+  team2_score?: number | null;
+  team1?: Bo3Team | null;
+  team2?: Bo3Team | null;
+  tournament?: { name?: string; tier_rank?: number | null } | null;
+  games?: Bo3Game[] | null;
+}
+
+interface Bo3Player {
+  slug: string;
+  nickname: string;
+  is_coach?: boolean;
+  is_deleted?: boolean;
+}
+
+interface GeneralStat {
+  kills?: number;
+  headshots?: number;
+}
+
+interface GeneralGame {
+  game_id: number;
+  game_map_name?: string;
+  game_begin_at?: string;
+  rounds_count?: number;
+  stats?: GeneralStat[];
+}
+
+interface WeaponStat {
+  weapon_name?: string;
+  kills?: number;
+}
+
+interface WeaponGame {
+  game_id: number;
+  stats?: WeaponStat[];
+}
+
+interface GrenadeStat {
+  grenade_name?: string;
+  kills?: number;
+}
+
+interface GrenadeGame {
+  game_id: number;
+  stats?: GrenadeStat[];
+}
+
+interface PlayerHistory {
+  general: GeneralGame[];
+  awpByGame: Map<number, number>;
+  heByGame: Map<number, number>;
+  fireByGame: Map<number, number>;
+}
+
+interface Page<T> {
+  results?: T[];
+}
+
+let lastCall = 0;
+
+async function bo3Get<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
+  const wait = lastCall + 90 - Date.now();
+  if (wait > 0) await delay(wait);
+  lastCall = Date.now();
+
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) query.set(key, String(value));
+  const url = `${API}/${path}${query.size ? `?${query}` : ''}`;
+
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'cs-stats/0.1',
+        },
+        signal: AbortSignal.timeout(25_000),
+      });
+      if (response.status === 429 || response.status >= 500) {
+        lastError = new Error(`BO3 ${response.status} ${path}`);
+        await delay(400 * 2 ** attempt);
+        continue;
+      }
+      if (!response.ok) throw new Error(`BO3 ${response.status} ${path}`);
+      return (await response.json()) as T;
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      if (isUnreachable(error) || attempt === 2) break;
+      await delay(400 * 2 ** attempt);
+    }
+  }
+  throw lastError ?? new Error(`BO3 request failed: ${path}`);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  async function worker(): Promise<void> {
+    for (;;) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= items.length) return;
+      results[index] = await fn(items[index]!);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+  return results;
+}
+
+function mapKey(name: string | null | undefined): string {
+  return (name ?? '').toLowerCase().replace(/^de_/, '').replace(/[^a-z0-9]/g, '');
+}
+
+function mapTitle(name: string): string {
+  const key = mapKey(name);
+  if (MAP_TITLES[key]) return MAP_TITLES[key];
+  if (!key) return 'Карта';
+  return key.charAt(0).toUpperCase() + key.slice(1);
+}
+
+function shortName(name: string, slug: string): string {
+  const cleaned = name.replace(/^the\s+/i, '').trim();
+  if (cleaned.length > 0 && cleaned.length <= 6 && !/\d/.test(cleaned)) return cleaned.toUpperCase();
+  const initials = cleaned
+    .split(/\s+/)
+    .filter((part) => /[a-z]/i.test(part))
+    .map((part) => part[0] ?? '')
+    .join('');
+  if (initials.length >= 2 && initials.length <= 4) return initials.toUpperCase();
+  const token = slug.replace(/^the-/, '').split('-')[0] ?? slug;
+  return token.slice(0, 4).toUpperCase();
+}
+
+function teamRef(team: Bo3Team): TeamRef {
+  return {
+    id: team.slug,
+    name: team.name,
+    shortName: shortName(team.name, team.slug),
+  };
+}
+
+function emptySide(): PlayerSideStats {
+  return { kills: 0, awpKills: 0, headshots: 0, openingFrags: 0 };
+}
+
+function placeholderTeam(team: TeamRef, outcome: MapOutcome): TeamMapStats {
+  const side = {
+    outcome,
+    averageTeamTotals: 0,
+    heGrenadeKills: 0,
+    fireGrenadeKills: 0,
+  };
+  return { team, bySide: { CT: side, T: { ...side } } };
+}
+
+function inWindow(match: Bo3Match, now: number): boolean {
+  if (match.status === 'current') return true;
+  if (match.status !== 'upcoming') return false;
+  const start = Date.parse(match.start_date);
+  if (!Number.isFinite(start)) return false;
+  return start >= now - START_GRACE_MS && start <= now + NEXT_HOUR_MS;
+}
+
+function grenadeKind(name: string | undefined): 'he' | 'fire' | null {
+  const key = (name ?? '').toLowerCase().replace(/[^a-z]/g, '');
+  if (key === 'hegrenade') return 'he';
+  if (key === 'molotov' || key === 'incendiarygrenade') return 'fire';
+  return null;
+}
+
+function mean(values: number[]): number | null {
+  if (values.length === 0) return null;
+  return Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10;
+}
+
+const historyCache = new Map<string, { at: number; data: PlayerHistory }>();
+const HISTORY_TTL_MS = 10 * 60 * 1000;
+
+async function loadHistory(slug: string): Promise<PlayerHistory> {
+  const cached = historyCache.get(slug);
+  if (cached && Date.now() - cached.at < HISTORY_TTL_MS) return cached.data;
+
+  const [general, weapons, grenades] = await Promise.all([
+    bo3Get<GeneralGame[]>(`players/${encodeURIComponent(slug)}/games_list_stats/general`, {
+      limit: HISTORY_LIMIT,
+    }).catch(() => [] as GeneralGame[]),
+    bo3Get<WeaponGame[]>(`players/${encodeURIComponent(slug)}/games_list_stats/weapons`, {
+      limit: HISTORY_LIMIT,
+    }).catch(() => [] as WeaponGame[]),
+    bo3Get<GrenadeGame[]>(`players/${encodeURIComponent(slug)}/games_list_stats/grenades`, {
+      limit: HISTORY_LIMIT,
+    }).catch(() => [] as GrenadeGame[]),
+  ]);
+
+  const awpByGame = new Map<number, number>();
+  for (const game of weapons) {
+    const awp = (game.stats ?? [])
+      .filter((stat) => (stat.weapon_name ?? '').toLowerCase() === 'awp')
+      .reduce((sum, stat) => sum + (stat.kills ?? 0), 0);
+    awpByGame.set(game.game_id, awp);
+  }
+
+  const heByGame = new Map<number, number>();
+  const fireByGame = new Map<number, number>();
+  for (const game of grenades) {
+    let he = 0;
+    let fire = 0;
+    for (const stat of game.stats ?? []) {
+      const kind = grenadeKind(stat.grenade_name);
+      if (kind === 'he') he += stat.kills ?? 0;
+      if (kind === 'fire') fire += stat.kills ?? 0;
+    }
+    heByGame.set(game.game_id, he);
+    fireByGame.set(game.game_id, fire);
+  }
+
+  const data = {
+    general: Array.isArray(general) ? general : [],
+    awpByGame,
+    heByGame,
+    fireByGame,
+  };
+  historyCache.set(slug, { at: Date.now(), data });
+  return data;
+}
+
+async function loadRoster(teamId: number): Promise<Bo3Player[]> {
+  const page = await bo3Get<Page<Bo3Player>>('players', {
+    'page[limit]': 12,
+    'filter[team_id][eq]': teamId,
+    'filter[discipline_id][eq]': 1,
+  });
+  return (page.results ?? []).filter((player) => !player.is_coach && !player.is_deleted).slice(0, 7);
+}
+
+function orientedScore(game: Bo3Game, team1Id: number, team2Id: number): { team1: number; team2: number } {
+  const winner = game.winner_clan_score;
+  const loser = game.loser_clan_score;
+  if (winner == null || loser == null) return { team1: 0, team2: 0 };
+  const winnerId = game.winner_team_clan?.team_id;
+  if (winnerId === team2Id) return { team1: loser, team2: winner };
+  if (winnerId === team1Id || winnerId == null) return { team1: winner, team2: loser };
+  if (game.loser_team_clan?.team_id === team1Id) return { team1: loser, team2: winner };
+  return { team1: winner, team2: loser };
+}
+
+function isOvertime(score: { hi: number; lo: number } | undefined, rounds: number): boolean {
+  if (score) return Math.min(score.hi, score.lo) >= 12;
+  return rounds > 24;
+}
+
+async function loadScores(ids: number[]): Promise<Map<number, { hi: number; lo: number }>> {
+  const scores = new Map<number, { hi: number; lo: number }>();
+  const unique = [...new Set(ids)];
+  for (let offset = 0; offset < unique.length; offset += 40) {
+    const chunk = unique.slice(offset, offset + 40);
+    if (chunk.length === 0) continue;
+    const page = await bo3Get<Page<Bo3Game>>('games', {
+      'page[limit]': chunk.length,
+      'filter[games.id][in]': chunk.join(','),
+    }).catch(() => ({ results: [] as Bo3Game[] }));
+    for (const game of page.results ?? []) {
+      if (game.winner_clan_score == null || game.loser_clan_score == null) continue;
+      scores.set(game.id, { hi: game.winner_clan_score, lo: game.loser_clan_score });
+    }
+  }
+  return scores;
+}
+
+function regulationSample(
+  history: PlayerHistory,
+  mapName: string,
+  exclude: Set<number>,
+  scores: Map<number, { hi: number; lo: number }>,
+): GeneralGame[] {
+  return history.general
+    .filter((game) => {
+      if (!game.game_map_name || mapKey(game.game_map_name) !== mapKey(mapName)) return false;
+      if (exclude.has(game.game_id)) return false;
+      if ((game.rounds_count ?? 0) < MIN_ROUNDS) return false;
+      return true;
+    })
+    .sort((a, b) => Date.parse(b.game_begin_at ?? '') - Date.parse(a.game_begin_at ?? ''))
+    .filter((game) => !isOvertime(scores.get(game.game_id), game.rounds_count ?? 0))
+    .slice(0, SAMPLE_SIZE);
+}
+
+function projectionFor(
+  history: PlayerHistory,
+  mapName: string,
+  exclude: Set<number>,
+  scores: Map<number, { hi: number; lo: number }>,
+): MapPlayerProjection {
+  const sample = regulationSample(history, mapName, exclude, scores);
+  const kills = sample.map((game) => game.stats?.[0]?.kills ?? 0);
+  const headshots = sample.map((game) => game.stats?.[0]?.headshots ?? 0);
+  const awp = sample.map((game) => history.awpByGame.get(game.game_id) ?? 0);
+  return {
+    kills: mean(kills),
+    headshots: mean(headshots),
+    awpKills: mean(awp),
+    mapsUsed: sample.length,
+  };
+}
+
+const EMPTY_HISTORY: PlayerHistory = {
+  general: [],
+  awpByGame: new Map(),
+  heByGame: new Map(),
+  fireByGame: new Map(),
+};
+
+function teamGrenades(
+  roster: Bo3Player[],
+  histories: Map<string, PlayerHistory>,
+  mapName: string,
+  exclude: Set<number>,
+  scores: Map<number, { hi: number; lo: number }>,
+): TeamGrenadeTotals {
+  let he = 0;
+  let fire = 0;
+  let mapsUsed = 0;
+  let players = 0;
+  for (const player of roster) {
+    const history = histories.get(player.slug);
+    if (!history) continue;
+    const sample = regulationSample(history, mapName, exclude, scores);
+    if (sample.length === 0) continue;
+    players += 1;
+    mapsUsed = Math.max(mapsUsed, sample.length);
+    he += mean(sample.map((game) => history.heByGame.get(game.game_id) ?? 0)) ?? 0;
+    fire += mean(sample.map((game) => history.fireByGame.get(game.game_id) ?? 0)) ?? 0;
+  }
+  if (players === 0) return { heKills: null, fireKills: null, mapsUsed: 0 };
+  return {
+    heKills: Math.round(he * 10) / 10,
+    fireKills: Math.round(fire * 10) / 10,
+    mapsUsed,
+  };
+}
+
+function actualFor(history: PlayerHistory, gameId: number, status: MatchStatus): MapPlayerTotals | null {
+  if (status === 'upcoming') return null;
+  const game = history.general.find((row) => row.game_id === gameId);
+  const stat = game?.stats?.[0];
+  if (!game || !stat || stat.kills == null) return null;
+  return {
+    kills: stat.kills ?? 0,
+    headshots: stat.headshots ?? 0,
+    awpKills: history.awpByGame.get(gameId) ?? 0,
+  };
+}
+
+function buildMaps(
+  match: Bo3Match,
+  teams: [TeamRef, TeamRef],
+  rosters: [Bo3Player[], Bo3Player[]],
+  histories: Map<string, PlayerHistory>,
+  scores: Map<number, { hi: number; lo: number }>,
+): MapStats[] {
+  const team1Id = match.team1_id ?? match.team1?.id ?? 0;
+  const team2Id = match.team2_id ?? match.team2?.id ?? 0;
+  const games = [...(match.games ?? [])]
+    .filter((game) => game.map_name)
+    .sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
+  const exclude = new Set((match.games ?? []).map((game) => game.id));
+  let liveAssigned = match.status !== 'current';
+
+  const rowsFor = (mapName: string, gameId: number | null, status: MatchStatus): PlayerMapStats[] =>
+    rosters.flatMap((roster, index) =>
+      roster.map((player) => {
+        const history = histories.get(player.slug) ?? EMPTY_HISTORY;
+        const row: PlayerMapStats = {
+          player: { id: player.slug, name: player.nickname, teamId: teams[index]!.id },
+          bySide: { CT: emptySide(), T: emptySide() },
+          projection: projectionFor(history, mapName, exclude, scores),
+        };
+        if (gameId != null && status !== 'upcoming') {
+          const actual = actualFor(history, gameId, status);
+          if (actual) row.mapTotals = actual;
+        }
+        return row;
+      }),
+    );
+
+  const series: MapStats[] = games.map((game) => {
+    const scored = game.winner_clan_score != null && game.loser_clan_score != null;
+    let status: MatchStatus = 'upcoming';
+    if (scored) status = 'finished';
+    else if (!liveAssigned) {
+      status = 'live';
+      liveAssigned = true;
+    }
+    const outcome: MapOutcome = status === 'finished' ? 'draw' : 'in_progress';
+    return {
+      mapId: String(game.id),
+      mapName: mapTitle(game.map_name ?? ''),
+      score: orientedScore(game, team1Id, team2Id),
+      status,
+      statMode: 'map' as const,
+      teamStats: [placeholderTeam(teams[0], outcome), placeholderTeam(teams[1], outcome)],
+      grenades: [
+        teamGrenades(rosters[0], histories, game.map_name ?? '', exclude, scores),
+        teamGrenades(rosters[1], histories, game.map_name ?? '', exclude, scores),
+      ],
+      playerStats: rowsFor(game.map_name ?? '', game.id, status),
+    };
+  });
+
+  const played = new Set(games.map((game) => mapKey(game.map_name)));
+  const forecastOutcome: MapOutcome = 'in_progress';
+  const forecast: MapStats[] = MAP_POOL.filter((key) => !played.has(key)).map((key) => ({
+    mapId: `forecast:${key}`,
+    mapName: mapTitle(key),
+    score: { team1: 0, team2: 0 },
+    status: 'upcoming' as const,
+    statMode: 'map' as const,
+    forecastOnly: true,
+    teamStats: [
+      placeholderTeam(teams[0], forecastOutcome),
+      placeholderTeam(teams[1], forecastOutcome),
+    ],
+    grenades: [
+      teamGrenades(rosters[0], histories, key, exclude, scores),
+      teamGrenades(rosters[1], histories, key, exclude, scores),
+    ],
+    playerStats: rowsFor(key, null, 'upcoming'),
+  }));
+
+  return [...series, ...forecast];
+}
+
+function isUnreachable(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const cause = (error as Error & { cause?: { code?: string } }).cause;
+  const code = cause?.code ?? '';
+  return (
+    code === 'UND_ERR_CONNECT_TIMEOUT' ||
+    code === 'ENOTFOUND' ||
+    code === 'ECONNREFUSED' ||
+    code === 'ECONNRESET' ||
+    code === 'ETIMEDOUT' ||
+    error.message.includes('fetch failed') ||
+    error.message.includes('Connect Timeout')
+  );
+}
+
+async function readSnapshot(now: number): Promise<LiveMatch[] | null> {
+  try {
+    const parsed = JSON.parse(await readFile(SNAPSHOT_URL, 'utf8')) as {
+      fetchedAt?: string;
+      matches?: LiveMatch[];
+    };
+    const fetchedAt = Date.parse(parsed.fetchedAt ?? '');
+    if (!Number.isFinite(fetchedAt) || now - fetchedAt > SNAPSHOT_MAX_AGE_MS) return null;
+    return (parsed.matches ?? []).filter((match) => {
+      if (match.status === 'live' || match.status === 'halftime') return true;
+      const start = Date.parse(match.startsAt);
+      return Number.isFinite(start) && start >= now - START_GRACE_MS && start <= now + NEXT_HOUR_MS;
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function loadRealBoard(now = Date.now()): Promise<LiveMatch[]> {
+  try {
+    const matches = await loadLiveBoard(now);
+    await writeFile(
+      SNAPSHOT_URL,
+      JSON.stringify({ fetchedAt: new Date(now).toISOString(), matches }),
+    ).catch(() => undefined);
+    return matches;
+  } catch (error) {
+    if (!isUnreachable(error)) throw error;
+    const saved = await readSnapshot(now);
+    if (!saved) throw error;
+    console.warn('[bo3] api.bo3.gg is unreachable from this machine; using the saved board');
+    return saved;
+  }
+}
+
+async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
+  const page = await bo3Get<Page<Bo3Match>>('matches', {
+    scope: 'widget-matches',
+    'page[offset]': 0,
+    'page[limit]': 40,
+    sort: 'start_date',
+    'filter[matches.status][in]': 'current,upcoming',
+    'filter[matches.discipline_id][eq]': 1,
+    with: 'teams,tournament,games',
+  });
+
+  const selected = (page.results ?? [])
+    .filter(
+      (match) =>
+        match.team1?.name &&
+        match.team2?.name &&
+        match.tournament?.tier_rank === 1 &&
+        inWindow(match, now),
+    )
+    .sort((a, b) => {
+      const live = Number(b.status === 'current') - Number(a.status === 'current');
+      if (live !== 0) return live;
+      return Date.parse(a.start_date) - Date.parse(b.start_date);
+    })
+    .slice(0, MAX_MATCHES);
+
+  const rosters = new Map<number, Bo3Player[]>();
+  const teamIds = [
+    ...new Set(
+      selected.flatMap((match) => [match.team1?.id, match.team2?.id].filter((id): id is number => id != null)),
+    ),
+  ];
+  await mapPool(teamIds, 4, async (teamId) => {
+    rosters.set(teamId, await loadRoster(teamId).catch(() => []));
+  });
+
+  const slugs = [
+    ...new Set([...rosters.values()].flatMap((players) => players.map((player) => player.slug))),
+  ];
+  const histories = new Map<string, PlayerHistory>();
+  await mapPool(slugs, 4, async (slug) => {
+    histories.set(slug, await loadHistory(slug));
+  });
+
+  const candidateIds: number[] = [];
+  for (const match of selected) {
+    const exclude = new Set((match.games ?? []).map((game) => game.id));
+    const names = new Set<string>(MAP_POOL);
+    for (const team of [match.team1, match.team2]) {
+      if (!team) continue;
+      for (const player of rosters.get(team.id) ?? []) {
+        const history = histories.get(player.slug);
+        if (!history) continue;
+        for (const name of names) {
+          const ids = history.general
+            .filter(
+              (game) =>
+                mapKey(game.game_map_name) === name &&
+                !exclude.has(game.game_id) &&
+                (game.rounds_count ?? 0) >= MIN_ROUNDS,
+            )
+            .sort((a, b) => Date.parse(b.game_begin_at ?? '') - Date.parse(a.game_begin_at ?? ''))
+            .slice(0, 12)
+            .map((game) => game.game_id);
+          candidateIds.push(...ids);
+        }
+      }
+    }
+  }
+  const scores = await loadScores(candidateIds);
+  const updatedAt = new Date(now).toISOString();
+
+  return selected.map((match) => {
+    const teams: [TeamRef, TeamRef] = [teamRef(match.team1!), teamRef(match.team2!)];
+    const rosterPair: [Bo3Player[], Bo3Player[]] = [
+      rosters.get(match.team1!.id) ?? [],
+      rosters.get(match.team2!.id) ?? [],
+    ];
+    const maps = buildMaps(match, teams, rosterPair, histories, scores);
+    const liveMap = maps.find((map) => map.status === 'live');
+    return {
+      id: match.slug,
+      eventName: match.tournament?.name || 'CS2',
+      status: match.status === 'current' ? 'live' : 'upcoming',
+      startsAt: match.start_date,
+      updatedAt,
+      teams,
+      seriesScore: {
+        team1: match.team1_score ?? 0,
+        team2: match.team2_score ?? 0,
+      },
+      currentMapId: liveMap?.mapId ?? maps[0]?.mapId ?? null,
+      maps,
+    };
+  });
+}

@@ -4,7 +4,7 @@ import type { MatchAggregator } from './gotv/aggregator.ts';
 export interface MatchRecord {
   match: LiveMatch;
   delayHintSec: number;
-  source: 'relay' | 'demo' | 'fixture';
+  source: 'relay' | 'demo' | 'fixture' | 'bo3';
   relayUrl: string | null;
   error: string | null;
 }
@@ -37,6 +37,28 @@ export class MatchStore {
     return record;
   }
 
+  /** Replace the board. Used by the real-match poller. */
+  replaceBoard(matches: LiveMatch[]): void {
+    const nextIds = new Set(matches.map((match) => match.id));
+    for (const id of [...this.records.keys()]) {
+      if (!nextIds.has(id)) this.records.delete(id);
+    }
+    for (const match of matches) {
+      const record: MatchRecord = {
+        match,
+        delayHintSec: 0,
+        source: 'bo3',
+        relayUrl: null,
+        error: null,
+      };
+      this.records.set(match.id, record);
+      this.emit(match.id, record);
+    }
+    if (matches.length === 0) {
+      for (const listener of this.globalListeners) listener();
+    }
+  }
+
   setError(matchId: string, error: string): void {
     const current = this.records.get(matchId);
     if (!current) return;
@@ -52,6 +74,7 @@ export class MatchStore {
       status: match.status,
       teams: match.teams,
       seriesScore: match.seriesScore,
+      startsAt: match.startsAt,
       updatedAt: match.updatedAt,
     }));
   }

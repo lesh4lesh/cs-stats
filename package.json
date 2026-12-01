@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:api": "tsx server/index.ts",
+    "board:publish": "tsx scripts/publish-board.ts",
     "dev:gotv": "concurrently -k -n api,web -c green,cyan \"GOTV_FIXTURE=1 npm run dev:api\" \"VITE_STATS_PROVIDER=gotv VITE_GOTV_API_BASE=http://127.0.0.1:8787 npm run dev -- --host 127.0.0.1 --port 5173\"",
     "dev:gotv:relay": "concurrently -k -n api,web -c green,cyan \"npm run dev:api\" \"VITE_STATS_PROVIDER=gotv VITE_GOTV_API_BASE=http://127.0.0.1:8787 npm run dev -- --host 127.0.0.1 --port 5173\"",
     "typecheck:server": "tsc -p tsconfig.server.json",

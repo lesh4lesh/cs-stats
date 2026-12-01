@@ -3,7 +3,7 @@ import type { StatsProvider } from './StatsProvider';
 
 export interface GotvMatchMeta {
   delayHintSec: number;
-  source: 'relay' | 'demo' | 'fixture';
+  source: 'relay' | 'demo' | 'fixture' | 'bo3';
   relayUrl: string | null;
   error: string | null;
 }

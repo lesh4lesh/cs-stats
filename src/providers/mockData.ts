@@ -166,19 +166,21 @@ function wrapMap(
     t1: { CT: TeamMapStats['bySide']['CT']['outcome']; T: TeamMapStats['bySide']['CT']['outcome'] };
     t2: { CT: TeamMapStats['bySide']['CT']['outcome']; T: TeamMapStats['bySide']['CT']['outcome'] };
   },
+  teams: [TeamRef, TeamRef] = [teamNavi, teamVitality],
 ): MapStats {
+  const [teamA, teamB] = teams;
   const team1: TeamMapStats = {
-    team: teamNavi,
+    team: teamA,
     bySide: {
-      CT: teamSide(players, teamNavi, 'CT', outcomes.t1.CT, grenades.t1.CT[0], grenades.t1.CT[1]),
-      T: teamSide(players, teamNavi, 'T', outcomes.t1.T, grenades.t1.T[0], grenades.t1.T[1]),
+      CT: teamSide(players, teamA, 'CT', outcomes.t1.CT, grenades.t1.CT[0], grenades.t1.CT[1]),
+      T: teamSide(players, teamA, 'T', outcomes.t1.T, grenades.t1.T[0], grenades.t1.T[1]),
     },
   };
   const team2: TeamMapStats = {
-    team: teamVitality,
+    team: teamB,
     bySide: {
-      CT: teamSide(players, teamVitality, 'CT', outcomes.t2.CT, grenades.t2.CT[0], grenades.t2.CT[1]),
-      T: teamSide(players, teamVitality, 'T', outcomes.t2.T, grenades.t2.T[0], grenades.t2.T[1]),
+      CT: teamSide(players, teamB, 'CT', outcomes.t2.CT, grenades.t2.CT[0], grenades.t2.CT[1]),
+      T: teamSide(players, teamB, 'T', outcomes.t2.T, grenades.t2.T[0], grenades.t2.T[1]),
     },
   };
 
@@ -232,6 +234,7 @@ export function createInitialLiveMatch(): LiveMatch {
     id: 'match-demo-001',
     eventName: 'BLAST Premier Demo',
     status: 'live',
+    startsAt: minutesFromNow(-25),
     updatedAt: new Date().toISOString(),
     teams: [teamNavi, teamVitality],
     seriesScore: { team1: 1, team2: 0 },
@@ -240,69 +243,132 @@ export function createInitialLiveMatch(): LiveMatch {
   };
 }
 
-/** Deterministic-ish tick: bump a live-map kill counters so the UI feels alive. */
-export function tickLiveMatch(match: LiveMatch, tick: number): LiveMatch {
-  const next: LiveMatch = structuredClone(match);
-  next.updatedAt = new Date().toISOString();
+function minutesFromNow(minutes: number): string {
+  return new Date(Date.now() + minutes * 60_000).toISOString();
+}
 
-  const liveMap = next.maps.find((m) => m.mapId === next.currentMapId);
-  if (!liveMap || liveMap.status !== 'live') return next;
+function killsToPlayers(
+  roster: readonly { id: string; name: string; teamId: string }[],
+  ctKills: number[],
+  tKills: number[],
+): PlayerMapStats[] {
+  return roster.map((player, index) => {
+    const ct = ctKills[index] ?? 0;
+    const t = tKills[index] ?? 0;
+    return {
+      player,
+      bySide: {
+        CT: sideStats(ct, index === 1 ? Math.min(ct, 3) : 0, Math.floor(ct / 2), index % 4 === 0 ? 1 : 0),
+        T: sideStats(t, index === 0 ? Math.min(t, 2) : 0, Math.floor(t / 2), index % 4 === 1 ? 1 : 0),
+      },
+    };
+  });
+}
 
-  const playerIndex = tick % liveMap.playerStats.length;
-  const side: Side = tick % 2 === 0 ? 'CT' : 'T';
-  const row = liveMap.playerStats[playerIndex];
-  if (!row) return next;
+const teamSpirit: TeamRef = { id: 'spirit', name: 'Team Spirit', shortName: 'TS' };
+const teamG2: TeamRef = { id: 'g2', name: 'G2 Esports', shortName: 'G2' };
+const teamFaze: TeamRef = { id: 'faze', name: 'FaZe Clan', shortName: 'FAZE' };
+const teamMouz: TeamRef = { id: 'mouz', name: 'MOUZ', shortName: 'MOUZ' };
+const teamLiquid: TeamRef = { id: 'liquid', name: 'Team Liquid', shortName: 'TL' };
+const teamHeroic: TeamRef = { id: 'heroic', name: 'Heroic', shortName: 'HERO' };
+const teamAstralis: TeamRef = { id: 'astralis', name: 'Astralis', shortName: 'AST' };
+const teamEnce: TeamRef = { id: 'ence', name: 'ENCE', shortName: 'ENCE' };
+const teamCloud9: TeamRef = { id: 'cloud9', name: 'Cloud9', shortName: 'C9' };
+const teamMonte: TeamRef = { id: 'monte', name: 'Monte', shortName: 'MNT' };
 
-  // Only bump the side the player's team is currently playing on Inferno mock:
-  // NAVI = CT, Vitality = T for the live half.
-  const expectedSide: Side = row.player.teamId === 'navi' ? 'CT' : 'T';
-  if (side !== expectedSide) return next;
+const spiritRoster = [
+  { id: 'donk', name: 'donk', teamId: 'spirit' },
+  { id: 'sh1ro', name: 'sh1ro', teamId: 'spirit' },
+  { id: 'zont1x', name: 'zont1x', teamId: 'spirit' },
+  { id: 'magixx', name: 'magixx', teamId: 'spirit' },
+  { id: 'chopper', name: 'chopper', teamId: 'spirit' },
+] as const;
 
-  row.bySide[side].kills += 1;
-  if (tick % 3 === 0) row.bySide[side].headshots += 1;
-  if (tick % 5 === 0) row.bySide[side].openingFrags += 1;
-  if (tick % 7 === 0 && row.player.id === 'zywoo') row.bySide[side].awpKills += 1;
+const g2Roster = [
+  { id: 'm0nesy', name: 'm0NESY', teamId: 'g2' },
+  { id: 'niko', name: 'NiKo', teamId: 'g2' },
+  { id: 'hunter', name: 'huNter-', teamId: 'g2' },
+  { id: 'malbs', name: 'malbsMd', teamId: 'g2' },
+  { id: 'snax', name: 'Snax', teamId: 'g2' },
+] as const;
 
-  if (tick % 4 === 0) {
-    if (row.player.teamId === 'navi') liveMap.score.team1 += 1;
-    else liveMap.score.team2 += 1;
-  }
+function createHalftimeMatch(): LiveMatch {
+  const teams: [TeamRef, TeamRef] = [teamSpirit, teamG2];
+  const players = [
+    ...killsToPlayers(spiritRoster, [7, 4, 3, 5, 2], [2, 1, 2, 1, 1]),
+    ...killsToPlayers(g2Roster, [3, 6, 2, 2, 1], [5, 4, 3, 2, 2]),
+  ];
+  const nuke = wrapMap(
+    'nuke',
+    'Nuke',
+    { team1: 12, team2: 10 },
+    'halftime',
+    players,
+    {
+      t1: { CT: [1, 1], T: [0, 1] },
+      t2: { CT: [0, 0], T: [2, 1] },
+    },
+    {
+      t1: { CT: 'in_progress', T: 'in_progress' },
+      t2: { CT: 'in_progress', T: 'in_progress' },
+    },
+    teams,
+  );
 
-  if (tick % 6 === 0) {
-    const teamIdx = row.player.teamId === 'navi' ? 0 : 1;
-    liveMap.teamStats[teamIdx].bySide[side].heGrenadeKills += tick % 12 === 0 ? 1 : 0;
-    liveMap.teamStats[teamIdx].bySide[side].fireGrenadeKills += tick % 12 === 6 ? 1 : 0;
-  }
+  return {
+    id: 'match-spirit-g2',
+    eventName: 'PGL Demo',
+    status: 'halftime',
+    startsAt: minutesFromNow(-70),
+    updatedAt: new Date().toISOString(),
+    teams,
+    seriesScore: { team1: 0, team2: 0 },
+    currentMapId: 'nuke',
+    maps: [nuke],
+  };
+}
 
-  // Refresh averageTeamTotals after mutations.
-  for (const teamBlock of liveMap.teamStats) {
-    for (const s of ['CT', 'T'] as const) {
-      const players = liveMap.playerStats;
-      teamBlock.bySide[s].averageTeamTotals = averageTeamTotals(
-        players,
-        teamBlock.team.id,
-        s,
-      );
-    }
-  }
+function createScheduledMatch(
+  id: string,
+  eventName: string,
+  teams: [TeamRef, TeamRef],
+  minutes: number,
+): LiveMatch {
+  return {
+    id,
+    eventName,
+    status: 'upcoming',
+    startsAt: minutesFromNow(minutes),
+    updatedAt: new Date().toISOString(),
+    teams,
+    seriesScore: { team1: 0, team2: 0 },
+    currentMapId: null,
+    maps: [],
+  };
+}
 
-  // Soft cap so demo does not run forever into 30:0.
-  if (liveMap.score.team1 >= 12 || liveMap.score.team2 >= 12) {
-    liveMap.status = 'finished';
-    next.status = 'finished';
-    next.seriesScore =
-      liveMap.score.team1 > liveMap.score.team2
-        ? { team1: 2, team2: 0 }
-        : { team1: 1, team2: 1 };
-    for (const teamBlock of liveMap.teamStats) {
-      for (const s of ['CT', 'T'] as const) {
-        const won =
-          (teamBlock.team.id === 'navi' && liveMap.score.team1 > liveMap.score.team2) ||
-          (teamBlock.team.id === 'vitality' && liveMap.score.team2 > liveMap.score.team1);
-        teamBlock.bySide[s].outcome = won ? 'win' : 'loss';
-      }
-    }
-  }
+function createFinishedMatch(): LiveMatch {
+  return {
+    id: 'match-cloud9-monte',
+    eventName: 'Closed Qualifier',
+    status: 'finished',
+    startsAt: minutesFromNow(-240),
+    updatedAt: new Date().toISOString(),
+    teams: [teamCloud9, teamMonte],
+    seriesScore: { team1: 2, team2: 1 },
+    currentMapId: null,
+    maps: [],
+  };
+}
 
-  return next;
+/** Ongoing matches plus a wider schedule. The UI keeps only now + the next hour. */
+export function createMockCatalog(): LiveMatch[] {
+  return [
+    createInitialLiveMatch(),
+    createHalftimeMatch(),
+    createScheduledMatch('match-faze-mouz', 'IEM Demo', [teamFaze, teamMouz], 20),
+    createScheduledMatch('match-liquid-heroic', 'BLAST Showdown', [teamLiquid, teamHeroic], 50),
+    createScheduledMatch('match-astralis-ence', 'ESL Night', [teamAstralis, teamEnce], 140),
+    createFinishedMatch(),
+  ];
 }

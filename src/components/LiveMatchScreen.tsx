@@ -5,12 +5,15 @@ import { MapSelector } from './MapSelector';
 import { SideToggle } from './SideToggle';
 import { TeamStatsPanel } from './TeamStatsPanel';
 import { PlayerStatsTable } from './PlayerStatsTable';
+import { PlayerTotalsTable } from './PlayerTotalsTable';
+import { TeamGrenadeStrip } from './TeamGrenadeStrip';
 
 interface LiveMatchScreenProps {
   match: LiveMatch;
+  now: number;
 }
 
-export function LiveMatchScreen({ match }: LiveMatchScreenProps) {
+export function LiveMatchScreen({ match, now }: LiveMatchScreenProps) {
   const defaultMapId = match.currentMapId ?? match.maps[0]?.mapId ?? '';
   const [selectedMapId, setSelectedMapId] = useState(defaultMapId);
   const [side, setSide] = useState<Side>('CT');
@@ -26,12 +29,25 @@ export function LiveMatchScreen({ match }: LiveMatchScreenProps) {
   );
 
   if (!map) {
-    return <p className="empty-state">Нет данных по картам.</p>;
+    return (
+      <div className="live-match">
+        <MatchHeader match={match} now={now} />
+        <p className="empty-state empty-state--inline">
+          Карта ещё не выбрана. Прогноз по киллам, хедшотам и AWP появится после вето.
+        </p>
+      </div>
+    );
   }
+
+  const mapLevel = map.statMode === 'map';
+  const scoreLabel =
+    map.status === 'upcoming' && map.score.team1 === 0 && map.score.team2 === 0
+      ? '— : —'
+      : `${map.score.team1} : ${map.score.team2}`;
 
   return (
     <div className="live-match">
-      <MatchHeader match={match} />
+      <MatchHeader match={match} now={now} />
 
       <div className="live-match__toolbar">
         <MapSelector
@@ -39,18 +55,25 @@ export function LiveMatchScreen({ match }: LiveMatchScreenProps) {
           selectedMapId={map.mapId}
           onSelect={setSelectedMapId}
         />
-        <SideToggle side={side} onChange={setSide} />
+        {mapLevel ? null : <SideToggle side={side} onChange={setSide} />}
       </div>
 
       <div className="live-match__map-score" aria-live="polite">
         <span>{map.mapName}</span>
-        <strong>
-          {map.score.team1} : {map.score.team2}
-        </strong>
+        <strong>{scoreLabel}</strong>
       </div>
 
-      <TeamStatsPanel teamStats={map.teamStats} side={side} />
-      <PlayerStatsTable players={map.playerStats} teams={match.teams} side={side} />
+      {mapLevel ? (
+        <>
+          {map.grenades ? <TeamGrenadeStrip teams={match.teams} grenades={map.grenades} /> : null}
+          <PlayerTotalsTable players={map.playerStats} teams={match.teams} mapName={map.mapName} />
+        </>
+      ) : (
+        <>
+          <TeamStatsPanel teamStats={map.teamStats} side={side} />
+          <PlayerStatsTable players={map.playerStats} teams={match.teams} side={side} />
+        </>
+      )}
     </div>
   );
 }

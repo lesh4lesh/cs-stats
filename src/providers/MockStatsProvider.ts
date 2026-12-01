@@ -1,50 +1,44 @@
 import type { LiveMatch, MatchListItem, StatsSnapshot } from '../types/stats';
 import type { StatsProvider } from './StatsProvider';
-import { createInitialLiveMatch, tickLiveMatch } from './mockData';
+import { createMockCatalog } from './mockData';
 
-const POLL_MS = 2500;
+function toListItem(match: LiveMatch): MatchListItem {
+  return {
+    id: match.id,
+    eventName: match.eventName,
+    status: match.status,
+    teams: match.teams,
+    seriesScore: match.seriesScore,
+    startsAt: match.startsAt,
+    updatedAt: match.updatedAt,
+  };
+}
 
 /**
- * In-memory live-shaped feed. Mutates a demo match on an interval so the UI
- * can prove live updates without a real backend.
+ * Static demo catalog. Includes matches outside the next hour so the UI
+ * filter can be checked; numbers do not tick.
  */
 export class MockStatsProvider implements StatsProvider {
-  private match: LiveMatch;
-  private tick = 0;
-  private readonly subscribers = new Map<
-    string,
-    Set<(match: LiveMatch) => void>
-  >();
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly matches: LiveMatch[];
 
   constructor() {
-    this.match = createInitialLiveMatch();
+    this.matches = createMockCatalog();
   }
 
   async getSnapshot(): Promise<StatsSnapshot> {
     return {
-      matches: await this.listMatches(),
-      liveMatch: structuredClone(this.match),
+      matches: this.matches.map(toListItem),
+      liveMatch: this.matches[0] ? structuredClone(this.matches[0]) : null,
     };
   }
 
   async listMatches(): Promise<MatchListItem[]> {
-    const m = this.match;
-    return [
-      {
-        id: m.id,
-        eventName: m.eventName,
-        status: m.status,
-        teams: m.teams,
-        seriesScore: m.seriesScore,
-        updatedAt: m.updatedAt,
-      },
-    ];
+    return this.matches.map(toListItem);
   }
 
   async getLiveMatch(matchId: string): Promise<LiveMatch | null> {
-    if (matchId !== this.match.id) return null;
-    return structuredClone(this.match);
+    const match = this.matches.find((item) => item.id === matchId);
+    return match ? structuredClone(match) : null;
   }
 
   subscribeLiveMatch(
@@ -52,55 +46,12 @@ export class MockStatsProvider implements StatsProvider {
     onUpdate: (match: LiveMatch) => void,
     onError?: (error: Error) => void,
   ): () => void {
-    if (matchId !== this.match.id) {
+    const match = this.matches.find((item) => item.id === matchId);
+    if (!match) {
       onError?.(new Error(`Unknown match: ${matchId}`));
       return () => undefined;
     }
-
-    let set = this.subscribers.get(matchId);
-    if (!set) {
-      set = new Set();
-      this.subscribers.set(matchId, set);
-    }
-    set.add(onUpdate);
-
-    // Immediate push so consumers do not wait for the first tick.
-    onUpdate(structuredClone(this.match));
-    this.ensureTimer();
-
-    return () => {
-      const current = this.subscribers.get(matchId);
-      current?.delete(onUpdate);
-      if (current && current.size === 0) {
-        this.subscribers.delete(matchId);
-      }
-      if (this.subscribers.size === 0) {
-        this.clearTimer();
-      }
-    };
-  }
-
-  private ensureTimer(): void {
-    if (this.timer !== null) return;
-    this.timer = setInterval(() => {
-      if (this.match.status !== 'live') {
-        this.clearTimer();
-        return;
-      }
-      this.tick += 1;
-      this.match = tickLiveMatch(this.match, this.tick);
-      const listeners = this.subscribers.get(this.match.id);
-      if (!listeners) return;
-      for (const cb of listeners) {
-        cb(structuredClone(this.match));
-      }
-    }, POLL_MS);
-  }
-
-  private clearTimer(): void {
-    if (this.timer !== null) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
+    onUpdate(structuredClone(match));
+    return () => undefined;
   }
 }

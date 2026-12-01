@@ -42,9 +42,32 @@ export interface TeamSideStats {
   fireGrenadeKills: number;
 }
 
+/** Whole-map player line. Null means the map has not produced that stat yet. */
+export interface MapPlayerTotals {
+  kills: number | null;
+  awpKills: number | null;
+  headshots: number | null;
+}
+
+/** Mean of recent regulation maps on the same map. */
+export interface MapPlayerProjection extends MapPlayerTotals {
+  /** How many non-overtime maps went into the mean. At most 5. */
+  mapsUsed: number;
+}
+
 export interface PlayerMapStats {
   player: PlayerRef;
   bySide: Record<Side, PlayerSideStats>;
+  /** Present when the feed has map totals rather than a CT/T split. */
+  mapTotals?: MapPlayerTotals;
+  projection?: MapPlayerProjection;
+}
+
+/** Mean team grenade kills on one map, summed across the roster. */
+export interface TeamGrenadeTotals {
+  heKills: number | null;
+  fireKills: number | null;
+  mapsUsed: number;
 }
 
 export interface TeamMapStats {
@@ -58,6 +81,18 @@ export interface MapStats {
   /** e.g. "12:10" while live, or final score. */
   score: { team1: number; team2: number };
   status: MatchStatus;
+  /**
+   * `side` — stats are split CT/T.
+   * `map` — one line per player for the whole map, plus a projection.
+   */
+  statMode?: 'side' | 'map';
+  /** Map is not in this series. The tab is a forecast from each team's recent maps. */
+  forecastOnly?: boolean;
+  /**
+   * Team-wide HE and incendiary/molotov kill forecasts for this map.
+   * Order matches `teamStats` / the match teams.
+   */
+  grenades?: [TeamGrenadeTotals, TeamGrenadeTotals];
   teamStats: [TeamMapStats, TeamMapStats];
   playerStats: PlayerMapStats[];
 }
@@ -66,6 +101,8 @@ export interface LiveMatch {
   id: string;
   eventName: string;
   status: MatchStatus;
+  /** ISO-8601 scheduled or actual start. */
+  startsAt: string;
   /** ISO-8601 timestamp of the latest provider snapshot. */
   updatedAt: string;
   teams: [TeamRef, TeamRef];
@@ -81,6 +118,8 @@ export interface MatchListItem {
   status: MatchStatus;
   teams: [TeamRef, TeamRef];
   seriesScore: { team1: number; team2: number };
+  /** ISO-8601 scheduled or actual start. */
+  startsAt: string;
   updatedAt: string;
 }
 

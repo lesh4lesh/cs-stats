@@ -3,14 +3,15 @@ import { LiveBadge } from './LiveBadge';
 
 interface MatchHeaderProps {
   match: LiveMatch;
+  now: number;
 }
 
-function formatUpdatedAt(iso: string): string {
+function formatClock(iso: string, withSeconds: boolean): string {
   try {
     return new Intl.DateTimeFormat('ru-RU', {
       hour: '2-digit',
       minute: '2-digit',
-      second: '2-digit',
+      ...(withSeconds ? { second: '2-digit' as const } : {}),
       timeZone: 'Europe/Moscow',
     }).format(new Date(iso));
   } catch {
@@ -18,14 +19,15 @@ function formatUpdatedAt(iso: string): string {
   }
 }
 
-export function MatchHeader({ match }: MatchHeaderProps) {
+export function MatchHeader({ match, now }: MatchHeaderProps) {
   const [team1, team2] = match.teams;
+  const inProgress = match.status === 'live' || match.status === 'halftime';
 
   return (
     <header className="match-header">
       <div className="match-header__meta">
         <p className="match-header__event">{match.eventName}</p>
-        <LiveBadge status={match.status} />
+        <LiveBadge status={match.status} startsAt={match.startsAt} now={now} />
       </div>
 
       <div className="match-header__scoreboard">
@@ -47,7 +49,8 @@ export function MatchHeader({ match }: MatchHeaderProps) {
       </div>
 
       <p className="match-header__updated">
-        Обновлено: {formatUpdatedAt(match.updatedAt)} (МСК)
+        Старт: {formatClock(match.startsAt, false)} (МСК)
+        {inProgress ? ` · обновлено ${formatClock(match.updatedAt, true)}` : ''}
       </p>
     </header>
   );

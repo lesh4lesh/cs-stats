@@ -17,8 +17,10 @@ export interface ServerConfig {
   delayHintSec: number;
   relayUrls: string[];
   demoPath: string | null;
-  /** When true (default if no relay/demo), run scripted GOTV-shaped fixture. */
+  /** Scripted GOTV fixture. Only when GOTV_FIXTURE=1. */
   useFixture: boolean;
+  /** Real BO3.gg schedule when no relay, demo, or fixture is configured. */
+  useBo3: boolean;
   corsOrigin: string;
 }
 
@@ -29,10 +31,8 @@ export function loadServerConfig(): ServerConfig {
   ];
   const demoPath = env('GOTV_DEMO_PATH') || null;
   const fixtureFlag = env('GOTV_FIXTURE').toLowerCase();
-  const useFixture =
-    fixtureFlag === '1' ||
-    fixtureFlag === 'true' ||
-    (fixtureFlag === '' && relayUrls.length === 0 && !demoPath);
+  const useFixture = fixtureFlag === '1' || fixtureFlag === 'true';
+  const useBo3 = !useFixture && relayUrls.length === 0 && !demoPath;
 
   return {
     port: Number(env('GOTV_API_PORT', '8787')) || 8787,
@@ -41,6 +41,7 @@ export function loadServerConfig(): ServerConfig {
     relayUrls,
     demoPath,
     useFixture,
+    useBo3,
     corsOrigin: env('GOTV_CORS_ORIGIN', '*'),
   };
 }

@@ -94,7 +94,8 @@ export class MatchAggregator {
   /** Which roster currently plays CT (swaps at half). */
   private ctOwner: 'team1' | 'team2' = 'team1';
   private openingClaimed = false;
-  private updatedAt = new Date().toISOString();
+  private readonly startsAt = new Date().toISOString();
+  private updatedAt = this.startsAt;
   private mapEnded = false;
 
   constructor(options: AggregatorOptions) {
@@ -227,6 +228,7 @@ export class MatchAggregator {
       id: this.matchId,
       eventName: this.eventName,
       status: this.status,
+      startsAt: this.startsAt,
       updatedAt: this.updatedAt,
       teams: [this.team1, this.team2],
       seriesScore: { ...this.seriesScore },

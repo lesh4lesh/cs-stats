@@ -3,6 +3,7 @@ import { createApiServer } from './http.ts';
 import { MatchStore } from './store.ts';
 import { GotvIngestSession } from './gotv/session.ts';
 import { runFixturePump } from './gotv/fixture.ts';
+import { loadRealBoard } from './bo3/board.ts';
 
 const config = loadServerConfig();
 const store = new MatchStore();
@@ -101,12 +102,6 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 const server = createApiServer(store, config.corsOrigin);
-server.listen(config.port, '127.0.0.1', () => {
-  console.log(`[gotv] API listening on http://127.0.0.1:${config.port}`);
-  console.log(
-    `[gotv] mode: relays=${config.relayUrls.length} demo=${config.demoPath ?? '—'} fixture=${config.useFixture}`,
-  );
-});
 
 for (const url of config.relayUrls) {
   void startRelay(url);
@@ -118,8 +113,41 @@ if (config.useFixture) {
   void startFixture();
 }
 
+let boardTimer: ReturnType<typeof setInterval> | null = null;
+
+async function refreshBoard(): Promise<void> {
+  const matches = await loadRealBoard();
+  store.replaceBoard(matches);
+  console.log(`[bo3] board updated: ${matches.length} match(es) in the next hour`);
+}
+
+async function main(): Promise<void> {
+  if (config.useBo3) {
+    try {
+      await refreshBoard();
+    } catch (error) {
+      console.error('[bo3] initial board failed:', error instanceof Error ? error.message : error);
+    }
+    boardTimer = setInterval(() => {
+      void refreshBoard().catch((error) => {
+        console.error('[bo3] board refresh failed:', error instanceof Error ? error.message : error);
+      });
+    }, 60_000);
+  }
+
+  server.listen(config.port, '127.0.0.1', () => {
+    console.log(`[gotv] API listening on http://127.0.0.1:${config.port}`);
+    console.log(
+      `[gotv] mode: relays=${config.relayUrls.length} demo=${config.demoPath ?? '—'} fixture=${config.useFixture} bo3=${config.useBo3}`,
+    );
+  });
+}
+
+void main();
+
 function shutdown(): void {
   abort.abort();
+  if (boardTimer) clearInterval(boardTimer);
   for (const session of sessions) session.stop();
   server.close();
   process.exit(0);
