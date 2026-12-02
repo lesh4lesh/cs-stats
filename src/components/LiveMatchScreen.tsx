@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { LiveMatch, Side } from '../types/stats';
+import type { LiveMatch, MapStats, Side } from '../types/stats';
 import { MatchHeader } from './MatchHeader';
 import { MapSelector } from './MapSelector';
 import { SideToggle } from './SideToggle';
@@ -7,7 +7,14 @@ import { TeamStatsPanel } from './TeamStatsPanel';
 import { PlayerStatsTable } from './PlayerStatsTable';
 import { PlayerTotalsTable } from './PlayerTotalsTable';
 import { TeamGrenadeStrip } from './TeamGrenadeStrip';
-import { TeamMapForm } from './TeamMapForm';
+import { TeamMapForm, TeamMapGames } from './TeamMapForm';
+
+function orderedMaps(maps: MapStats[]): MapStats[] {
+  return [...maps].sort((a, b) => {
+    if (!!a.forecastOnly !== !!b.forecastOnly) return a.forecastOnly ? 1 : -1;
+    return (a.seriesNumber ?? 0) - (b.seriesNumber ?? 0);
+  });
+}
 
 interface LiveMatchScreenProps {
   match: LiveMatch;
@@ -15,19 +22,15 @@ interface LiveMatchScreenProps {
 }
 
 export function LiveMatchScreen({ match, now }: LiveMatchScreenProps) {
-  const defaultMapId = match.currentMapId ?? match.maps[0]?.mapId ?? '';
+  const maps = useMemo(() => orderedMaps(match.maps), [match.maps]);
+  const defaultMapId = match.currentMapId ?? maps[0]?.mapId ?? '';
   const [selectedMapId, setSelectedMapId] = useState(defaultMapId);
   const [side, setSide] = useState<Side>('CT');
 
   // Keep selection valid if maps change.
-  const mapId = match.maps.some((m) => m.mapId === selectedMapId)
-    ? selectedMapId
-    : defaultMapId;
+  const mapId = maps.some((m) => m.mapId === selectedMapId) ? selectedMapId : defaultMapId;
 
-  const map = useMemo(
-    () => match.maps.find((m) => m.mapId === mapId) ?? match.maps[0],
-    [match.maps, mapId],
-  );
+  const map = useMemo(() => maps.find((m) => m.mapId === mapId) ?? maps[0], [maps, mapId]);
 
   if (!map) {
     return (
@@ -51,11 +54,7 @@ export function LiveMatchScreen({ match, now }: LiveMatchScreenProps) {
       <MatchHeader match={match} now={now} />
 
       <div className="live-match__toolbar">
-        <MapSelector
-          maps={match.maps}
-          selectedMapId={map.mapId}
-          onSelect={setSelectedMapId}
-        />
+        <MapSelector maps={maps} selectedMapId={map.mapId} onSelect={setSelectedMapId} />
         {mapLevel ? null : <SideToggle side={side} onChange={setSide} />}
       </div>
 
@@ -68,6 +67,7 @@ export function LiveMatchScreen({ match, now }: LiveMatchScreenProps) {
         <>
           {map.form ? <TeamMapForm teams={match.teams} form={map.form} /> : null}
           {map.grenades ? <TeamGrenadeStrip teams={match.teams} grenades={map.grenades} /> : null}
+          {map.form ? <TeamMapGames teams={match.teams} form={map.form} /> : null}
           <PlayerTotalsTable players={map.playerStats} teams={match.teams} mapName={map.mapName} />
         </>
       ) : (

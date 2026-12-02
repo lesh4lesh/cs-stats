@@ -142,6 +142,8 @@ export interface MapStats {
   statMode?: 'side' | 'map';
   /** Map is not in this series. The tab is a forecast from each team's recent maps. */
   forecastOnly?: boolean;
+  /** Veto order of a map that is in this series. Map 1 is the first pick. */
+  seriesNumber?: number;
   /**
    * Team-wide HE and incendiary/molotov kill forecasts for this map.
    * Order matches `teamStats` / the match teams.

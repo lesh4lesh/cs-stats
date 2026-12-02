@@ -43,7 +43,7 @@ function formatPlayed(iso: string): string {
 
 export function TeamMapForm({ teams, form }: TeamMapFormProps) {
   return (
-    <section className="map-form" aria-label="Последние карты команд">
+    <section className="map-form" aria-label="Статистика команд на карте">
       <div className="table-wrap">
         <table className="stats-table map-form__table">
           <thead>
@@ -84,6 +84,13 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
           </tbody>
         </table>
       </div>
+    </section>
+  );
+}
+
+export function TeamMapGames({ teams, form }: TeamMapFormProps) {
+  return (
+    <section className="map-form" aria-label="Последние карты команд">
       <div className="map-form__grid">
         {teams.map((team, index) => {
           const record = form[index]!;

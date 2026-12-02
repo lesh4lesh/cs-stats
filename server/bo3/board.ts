@@ -1000,6 +1000,7 @@ function buildMaps(
     return {
       mapId: String(game.id),
       mapName: mapTitle(game.map_name ?? ''),
+      seriesNumber: game.number ?? 0,
       score: orientedScore(game, team1Id, team2Id),
       status,
       statMode: 'map' as const,
