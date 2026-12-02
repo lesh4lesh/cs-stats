@@ -218,6 +218,10 @@ code {
   animation: rise 0.65s ease 0.05s both;
 }
 
+.live-match > * {
+  min-width: 0;
+}
+
 .match-header {
   padding: 0.75rem 0.95rem;
   border: 1px solid var(--line);
@@ -546,6 +550,7 @@ code {
 }
 
 .table-wrap {
+  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: var(--radius);
