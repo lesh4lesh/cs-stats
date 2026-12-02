@@ -81,6 +81,14 @@ interface Bo3Game {
   }[];
 }
 
+interface Bo3MatchMap {
+  choice_type?: number | null;
+  game_id?: number | null;
+  team_id?: number | null;
+  maps?: { map_name?: string | null; name?: string | null } | null;
+  teams?: { id?: number; name?: string | null; acronym?: string | null } | null;
+}
+
 interface Bo3Match {
   id: number;
   slug: string;
@@ -95,6 +103,7 @@ interface Bo3Match {
   team2?: Bo3Team | null;
   tournament?: { name?: string; tier_rank?: number | null } | null;
   games?: Bo3Game[] | null;
+  match_maps?: Bo3MatchMap[] | null;
 }
 
 interface Bo3Player {
@@ -952,6 +961,50 @@ function teamRecord(
   };
 }
 
+const MAP_PICK = 1;
+const MAP_LEFT = 3;
+
+function pickLabel(
+  game: Bo3Game,
+  rows: Bo3MatchMap[],
+  teams: [TeamRef, TeamRef],
+  team1Id: number,
+  team2Id: number,
+): string | undefined {
+  const key = mapKey(game.map_name ?? '');
+  const row = rows.find((item) => {
+    if (item.choice_type !== MAP_PICK && item.choice_type !== MAP_LEFT) return false;
+    if (item.game_id != null && item.game_id === game.id) return true;
+    const name = item.maps?.map_name || item.maps?.name || '';
+    return key !== '' && mapKey(name) === key;
+  });
+  if (!row) return undefined;
+  if (row.choice_type === MAP_LEFT) return 'дек';
+  const teamId = row.team_id ?? row.teams?.id ?? 0;
+  if (teamId === team1Id) return `пик ${teams[0].name}`;
+  if (teamId === team2Id) return `пик ${teams[1].name}`;
+  const fallback = row.teams?.name || row.teams?.acronym;
+  return fallback ? `пик ${fallback}` : undefined;
+}
+
+async function loadVeto(match: Bo3Match): Promise<void> {
+  if (match.status !== 'current') return;
+  if (!(match.games ?? []).some((game) => game.map_name)) return;
+  try {
+    const detail = await bo3Get<{ match_maps?: Bo3MatchMap[] | null }>(
+      `matches/${encodeURIComponent(match.slug)}`,
+    );
+    match.match_maps = detail.match_maps ?? [];
+    const picks = (match.match_maps ?? []).filter(
+      (item) => item.choice_type === MAP_PICK || item.choice_type === MAP_LEFT,
+    ).length;
+    console.log(`[bo3] veto ${match.slug} ${picks}`);
+  } catch (error) {
+    console.warn(`[bo3] veto ${match.slug} unavailable`, error);
+    match.match_maps = [];
+  }
+}
+
 function buildMaps(
   match: Bo3Match,
   teams: [TeamRef, TeamRef],
@@ -1022,6 +1075,7 @@ function buildMaps(
       mapId: String(game.id),
       mapName: mapTitle(game.map_name ?? ''),
       seriesNumber: game.number ?? 0,
+      pickLabel: pickLabel(game, match.match_maps ?? [], teams, team1Id, team2Id),
       score: orientedScore(game, team1Id, team2Id),
       status,
       statMode: 'map' as const,
@@ -1152,6 +1206,8 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
       return Date.parse(a.start_date) - Date.parse(b.start_date);
     })
     .slice(0, MAX_MATCHES);
+
+  for (const match of selected) await loadVeto(match);
 
   const rosters = new Map<number, Bo3Player[]>();
   const teamIds = [

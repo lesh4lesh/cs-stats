@@ -3,10 +3,11 @@ import type { MapStats } from '../types/stats';
 interface MapSelectorProps {
   maps: MapStats[];
   selectedMapId: string;
+  showPicks: boolean;
   onSelect: (mapId: string) => void;
 }
 
-export function MapSelector({ maps, selectedMapId, onSelect }: MapSelectorProps) {
+export function MapSelector({ maps, selectedMapId, showPicks, onSelect }: MapSelectorProps) {
   return (
     <div className="map-selector" role="tablist" aria-label="Карты матча">
       {maps.map((map) => {
@@ -21,6 +22,9 @@ export function MapSelector({ maps, selectedMapId, onSelect }: MapSelectorProps)
             onClick={() => onSelect(map.mapId)}
           >
             <span className="map-selector__name">{map.mapName}</span>
+            {showPicks && map.pickLabel ? (
+              <span className="map-selector__pick">{map.pickLabel}</span>
+            ) : null}
             <span className="map-selector__score">
               {map.forecastOnly ? '—' : `${map.score.team1}:${map.score.team2}`}
             </span>

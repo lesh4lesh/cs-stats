@@ -44,6 +44,7 @@ export function LiveMatchScreen({ match, now }: LiveMatchScreenProps) {
   }
 
   const mapLevel = map.statMode === 'map';
+  const showPicks = match.status === 'live' || match.status === 'halftime';
   const scoreLabel =
     map.status === 'upcoming' && map.score.team1 === 0 && map.score.team2 === 0
       ? '— : —'
@@ -54,12 +55,22 @@ export function LiveMatchScreen({ match, now }: LiveMatchScreenProps) {
       <MatchHeader match={match} now={now} />
 
       <div className="live-match__toolbar">
-        <MapSelector maps={maps} selectedMapId={map.mapId} onSelect={setSelectedMapId} />
+        <MapSelector
+          maps={maps}
+          selectedMapId={map.mapId}
+          showPicks={showPicks}
+          onSelect={setSelectedMapId}
+        />
         {mapLevel ? null : <SideToggle side={side} onChange={setSide} />}
       </div>
 
       <div className="live-match__map-score" aria-live="polite">
-        <span>{map.mapName}</span>
+        <span>
+          {map.mapName}
+          {showPicks && map.pickLabel ? (
+            <span className="live-match__pick">{map.pickLabel}</span>
+          ) : null}
+        </span>
         <strong>{scoreLabel}</strong>
       </div>
 
