@@ -55,12 +55,24 @@ export interface MapPlayerProjection extends MapPlayerTotals {
   mapsUsed: number;
 }
 
+/** One recent regulation map behind the forecast, oldest first. */
+export interface PlayerRecentPoint {
+  opponent: string;
+  /** ISO-8601 start of the map. */
+  playedAt: string;
+  kills: number;
+  awpKills: number;
+  headshots: number;
+}
+
 export interface PlayerMapStats {
   player: PlayerRef;
   bySide: Record<Side, PlayerSideStats>;
   /** Present when the feed has map totals rather than a CT/T split. */
   mapTotals?: MapPlayerTotals;
   projection?: MapPlayerProjection;
+  /** Last regulation maps on this map, oldest first. */
+  recent?: PlayerRecentPoint[];
 }
 
 /** Mean team grenade kills on one map, summed across the roster. */

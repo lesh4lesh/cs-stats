@@ -7,6 +7,7 @@ import type {
   MapStats,
   MatchStatus,
   PlayerMapStats,
+  PlayerRecentPoint,
   PlayerSideStats,
   MapBoardRow,
   MapGrenadeAverage,
@@ -113,6 +114,7 @@ interface GeneralGame {
   game_map_name?: string;
   game_begin_at?: string;
   rounds_count?: number;
+  enemy_team_name?: string;
   stats?: GeneralStat[];
 }
 
@@ -431,6 +433,24 @@ function projectionFor(
     awpKills: mean(awp),
     mapsUsed: sample.length,
   };
+}
+
+function recentPoints(
+  history: PlayerHistory,
+  mapName: string,
+  exclude: Set<number>,
+  scores: Map<number, GameScore>,
+): PlayerRecentPoint[] {
+  return regulationSample(history, mapName, exclude, scores)
+    .slice()
+    .reverse()
+    .map((game) => ({
+      opponent: game.enemy_team_name?.trim() || 'Соперник',
+      playedAt: game.game_begin_at ?? '',
+      kills: game.stats?.[0]?.kills ?? 0,
+      awpKills: history.awpByGame.get(game.game_id) ?? 0,
+      headshots: game.stats?.[0]?.headshots ?? 0,
+    }));
 }
 
 const EMPTY_HISTORY: PlayerHistory = {
@@ -979,6 +999,7 @@ function buildMaps(
           player: { id: player.slug, name: player.nickname, teamId: teams[index]!.id },
           bySide: { CT: emptySide(), T: emptySide() },
           projection: projectionFor(history, mapName, exclude, scores),
+          recent: recentPoints(history, mapName, exclude, scores),
         };
         if (gameId != null && status !== 'upcoming') {
           const actual = actualFor(history, gameId, status);

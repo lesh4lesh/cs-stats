@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import type { PlayerMapStats, TeamRef } from '../types/stats';
+import { PlayerKillChart } from './PlayerKillChart';
 
 interface PlayerTotalsTableProps {
   players: PlayerMapStats[];
@@ -44,6 +46,7 @@ function cellClass(
 }
 
 export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTableProps) {
+  const [openId, setOpenId] = useState<string | null>(null);
   const sorted = [...players].sort((a, b) => {
     const teamOrder =
       teams.findIndex((team) => team.id === a.player.teamId) -
@@ -75,8 +78,22 @@ export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTable
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.player.id}>
+                  {rows.map((row) => {
+                    const open = openId === row.player.id;
+                    return (
+                    <tr
+                      key={row.player.id}
+                      className={open ? 'is-open' : undefined}
+                      onClick={() => setOpenId(open ? null : row.player.id)}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter' && event.key !== ' ') return;
+                        event.preventDefault();
+                        setOpenId(open ? null : row.player.id);
+                      }}
+                      tabIndex={0}
+                      role="button"
+                      aria-expanded={open}
+                    >
                       <td className="stats-table__player">{row.player.name}</td>
                       <td
                         className={cellClass(
@@ -106,13 +123,21 @@ export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTable
                         {formatValue(row.projection?.headshots)}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           );
         })}
       </div>
+      {openId ? (
+        <PlayerKillChart
+          playerName={sorted.find((row) => row.player.id === openId)?.player.name ?? ''}
+          mapName={mapName}
+          points={sorted.find((row) => row.player.id === openId)?.recent ?? []}
+        />
+      ) : null}
       <p className="table-legend">
         Прогноз на карту целиком: среднее по последним 5 таким же картам без овертайма.
       </p>
