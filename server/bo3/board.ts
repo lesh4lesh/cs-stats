@@ -963,6 +963,120 @@ function teamRecord(
 
 const MAP_PICK = 1;
 const MAP_LEFT = 3;
+const DUST_ORIGIN = 'https://www.dust2.us';
+
+interface DustCard {
+  teams: [string, string];
+  path: string;
+}
+
+interface DustVetoStep {
+  mapKey: string;
+  kind: 'pick' | 'left';
+  teamName?: string;
+}
+
+function decodeHtml(value: string): string {
+  return value
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
+async function dustGet(path: string): Promise<string> {
+  const response = await fetch(`${DUST_ORIGIN}${path}`, {
+    headers: {
+      Accept: 'text/html',
+      'User-Agent': 'cs-stats/0.1',
+    },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!response.ok) throw new Error(`Dust2 ${response.status} ${path}`);
+  return response.text();
+}
+
+function parseDustIndex(html: string): DustCard[] {
+  const cards: DustCard[] = [];
+  for (const part of html.split('data-scorebot-match-id="').slice(1)) {
+    const href = part.match(/href="(\/matches\/\d+\/[^"]+)"/)?.[1];
+    if (!href) continue;
+    const teams = [...part.slice(0, 8000).matchAll(/class="team text-ellipsis"[\s\S]*?alt="([^"]+)"/g)].map(
+      (match) => decodeHtml(match[1] ?? ''),
+    );
+    if (teams.length < 2 || !teams[0] || !teams[1]) continue;
+    cards.push({ teams: [teams[0], teams[1]], path: href });
+  }
+  return cards;
+}
+
+function parseDustVeto(html: string): DustVetoStep[] {
+  const steps: DustVetoStep[] = [];
+  for (const part of html.split('<div class="standard-box map-container ').slice(1)) {
+    const map = decodeHtml(part.match(/map-container-map-name">([^<]+)/)?.[1]?.trim() ?? '');
+    const key = mapKey(map);
+    if (!key || !MAP_TITLES[key]) continue;
+    if (part.startsWith('map-leftover')) {
+      steps.push({ mapKey: key, kind: 'left' });
+      continue;
+    }
+    if (!part.startsWith('map-picked')) continue;
+    const team = part.match(/map-container-team-logo-container[\s\S]{0,500}?alt="([^"]+)"/)?.[1];
+    steps.push({ mapKey: key, kind: 'pick', teamName: team ? decodeHtml(team) : undefined });
+  }
+  return steps;
+}
+
+function dustCardMatches(card: DustCard, match: Bo3Match): boolean {
+  const sides = [
+    { name: match.team1?.name ?? '', slug: match.team1?.slug ?? '' },
+    { name: match.team2?.name ?? '', slug: match.team2?.slug ?? '' },
+  ];
+  return card.teams.every((team) =>
+    sides.some((side) => nameMatches(team, side.name, side.slug)),
+  );
+}
+
+async function loadDustVeto(match: Bo3Match, cards: DustCard[]): Promise<Bo3MatchMap[]> {
+  const card = cards.find((item) => dustCardMatches(item, match));
+  if (!card) return [];
+  const html = await dustGet(card.path);
+  return parseDustVeto(html).map((step, index) => {
+    const team = [match.team1, match.team2].find(
+      (side) => side && step.teamName && nameMatches(step.teamName, side.name, side.slug),
+    );
+    return {
+      choice_type: step.kind === 'left' ? MAP_LEFT : MAP_PICK,
+      order: index + 1,
+      team_id: team?.id ?? null,
+      maps: { map_name: step.mapKey, name: mapTitle(step.mapKey) },
+      teams: team
+        ? { id: team.id, name: team.name }
+        : step.teamName
+          ? { name: step.teamName }
+          : null,
+    };
+  });
+}
+
+function applyVetoMaps(match: Bo3Match): void {
+  const steps = match.match_maps ?? [];
+  const ordered = [
+    ...steps.filter((step) => step.choice_type === MAP_PICK),
+    ...steps.filter((step) => step.choice_type === MAP_LEFT),
+  ];
+  const games = [...(match.games ?? [])].sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
+  const used = new Set(games.map((game) => mapKey(game.map_name)).filter(Boolean));
+  for (const game of games) {
+    if (game.map_name) continue;
+    const slot = ordered[(game.number ?? 0) - 1];
+    const key = mapKey(slot?.maps?.map_name || slot?.maps?.name || '');
+    if (!key || !MAP_TITLES[key] || used.has(key)) continue;
+    game.map_name = key;
+    used.add(key);
+  }
+}
 
 function pickLabel(
   game: Bo3Game,
@@ -987,22 +1101,33 @@ function pickLabel(
   return fallback ? `пик ${fallback}` : undefined;
 }
 
-async function loadVeto(match: Bo3Match): Promise<void> {
+function vetoCount(match: Bo3Match): number {
+  return (match.match_maps ?? []).filter(
+    (item) => item.choice_type === MAP_PICK || item.choice_type === MAP_LEFT,
+  ).length;
+}
+
+async function loadVeto(match: Bo3Match, cards: DustCard[]): Promise<void> {
   if (match.status !== 'current') return;
-  if (!(match.games ?? []).some((game) => game.map_name)) return;
   try {
     const detail = await bo3Get<{ match_maps?: Bo3MatchMap[] | null }>(
       `matches/${encodeURIComponent(match.slug)}`,
     );
     match.match_maps = detail.match_maps ?? [];
-    const picks = (match.match_maps ?? []).filter(
-      (item) => item.choice_type === MAP_PICK || item.choice_type === MAP_LEFT,
-    ).length;
-    console.log(`[bo3] veto ${match.slug} ${picks}`);
   } catch (error) {
     console.warn(`[bo3] veto ${match.slug} unavailable`, error);
     match.match_maps = [];
   }
+  if (vetoCount(match) === 0) {
+    try {
+      const dust = await loadDustVeto(match, cards);
+      if (dust.length > 0) match.match_maps = dust;
+    } catch (error) {
+      console.warn(`[dust] veto ${match.slug} unavailable`, error);
+    }
+  }
+  applyVetoMaps(match);
+  console.log(`[bo3] veto ${match.slug} ${vetoCount(match)}`);
 }
 
 function buildMaps(
@@ -1207,7 +1332,15 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
     })
     .slice(0, MAX_MATCHES);
 
-  for (const match of selected) await loadVeto(match);
+  let dustCards: DustCard[] = [];
+  if (selected.some((match) => match.status === 'current')) {
+    try {
+      dustCards = parseDustIndex(await dustGet('/matches'));
+    } catch (error) {
+      console.warn('[dust] match list unavailable', error);
+    }
+  }
+  for (const match of selected) await loadVeto(match, dustCards);
 
   const rosters = new Map<number, Bo3Player[]>();
   const teamIds = [
