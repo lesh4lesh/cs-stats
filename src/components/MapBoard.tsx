@@ -34,7 +34,6 @@ export function MapBoard({ rows }: MapBoardProps) {
               <th>Карта</th>
               <th>Осколочные</th>
               <th>Зажигательные</th>
-              <th>Бомбы</th>
               <th>Нож</th>
               <th>Zeus</th>
               <th>Тотал</th>
@@ -46,7 +45,6 @@ export function MapBoard({ rows }: MapBoardProps) {
                 <td className="stats-table__player">{row.mapName}</td>
                 <td className="stats-table__proj">{formatCount(row.heTotal, row.heKills)}</td>
                 <td className="stats-table__proj">{formatCount(row.fireTotal, row.fireKills)}</td>
-                <td className="stats-table__proj">{formatValue(row.bombPlants)}</td>
                 <td className="stats-table__proj">{formatCount(row.knifeTotal, row.knifeKills)}</td>
                 <td className="stats-table__proj">{formatCount(row.zeusTotal, row.zeusKills)}</td>
                 <td className="stats-table__proj">{formatValue(row.averageTotal)}</td>
@@ -62,7 +60,6 @@ export function MapBoard({ rows }: MapBoardProps) {
               <th>Карта</th>
               <th>КТ</th>
               <th>Т</th>
-              <th>Счёт</th>
             </tr>
           </thead>
           <tbody>
@@ -71,7 +68,6 @@ export function MapBoard({ rows }: MapBoardProps) {
                 <td className="stats-table__player">{row.mapName}</td>
                 <td className="stats-table__proj">{formatRate(row.ctWinRate)}</td>
                 <td className="stats-table__proj">{formatRate(row.tWinRate)}</td>
-                <td className="stats-table__proj">{row.popularScore ?? '—'}</td>
               </tr>
             ))}
           </tbody>
@@ -79,8 +75,7 @@ export function MapBoard({ rows }: MapBoardProps) {
       </div>
       <p className="table-legend">
         Без овертайма. Осколочные, зажигательные, нож и Zeus: сумма по командам, в скобках среднее
-        за карту. Бомбы и тотал — среднее. КТ и Т — доля выигранных раундов на стороне. Счёт —
-        самый частый итог, первым идёт победитель.
+        за карту. Тотал — среднее число раундов. КТ и Т — доля выигранных раундов на стороне.
       </p>
     </section>
   );

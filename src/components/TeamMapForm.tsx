@@ -14,6 +14,18 @@ function formatRate(value: number | null): string {
   return value == null ? '—' : `${value}%`;
 }
 
+function shown(value: number | null, places = 0): number | null {
+  if (value == null) return null;
+  const factor = 10 ** places;
+  return Math.round(value * factor) / factor;
+}
+
+function cellClass(own: number | null, other: number | null): string {
+  if (own == null || own === 0) return 'stats-table__proj';
+  if (other != null && other !== 0 && own < other) return 'stats-table__proj is-best is-best--lower';
+  return 'stats-table__proj is-best';
+}
+
 function formatPlayed(iso: string): string {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return '';
@@ -47,6 +59,7 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
           <tbody>
             {teams.map((team, index) => {
               const record = form[index]!;
+              const other = form[index === 0 ? 1 : 0]!;
               const rate =
                 record.winRate == null ? '—' : `${record.winRate}% · ${record.wins}/${record.mapsUsed}`;
               const pistols =
@@ -56,11 +69,15 @@ export function TeamMapForm({ teams, form }: TeamMapFormProps) {
               return (
                 <tr key={team.id}>
                   <td className="stats-table__player">{team.shortName}</td>
-                  <td className="stats-table__proj">{rate}</td>
-                  <td className="stats-table__proj">{formatTotal(record.averageTotal)}</td>
-                  <td className="stats-table__proj">{pistols}</td>
-                  <td className="stats-table__proj">{formatRate(record.ctWinRate)}</td>
-                  <td className="stats-table__proj">{formatRate(record.tWinRate)}</td>
+                  <td className={cellClass(record.winRate, other.winRate)}>{rate}</td>
+                  <td className={cellClass(shown(record.averageTotal, 1), shown(other.averageTotal, 1))}>
+                    {formatTotal(record.averageTotal)}
+                  </td>
+                  <td className={cellClass(record.pistolWinRate, other.pistolWinRate)}>{pistols}</td>
+                  <td className={cellClass(record.ctWinRate, other.ctWinRate)}>
+                    {formatRate(record.ctWinRate)}
+                  </td>
+                  <td className={cellClass(record.tWinRate, other.tWinRate)}>{formatRate(record.tWinRate)}</td>
                 </tr>
               );
             })}

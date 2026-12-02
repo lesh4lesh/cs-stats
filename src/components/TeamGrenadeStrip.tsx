@@ -5,16 +5,15 @@ interface TeamGrenadeStripProps {
   grenades: [TeamGrenadeTotals, TeamGrenadeTotals];
 }
 
-function formatValue(value: number | null | undefined): string {
-  if (value == null) return '—';
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
-}
-
 function formatCount(total: number | null | undefined, average: number | null | undefined): string {
+  const text = (value: number | null | undefined) => {
+    if (value == null) return '—';
+    return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  };
   if (total == null && average == null) return '—';
-  if (total == null) return formatValue(average);
-  if (average == null) return formatValue(total);
-  return `${formatValue(total)} (${formatValue(average)})`;
+  if (total == null) return text(average);
+  if (average == null) return text(total);
+  return `${text(total)} (${text(average)})`;
 }
 
 export function TeamGrenadeStrip({ teams, grenades }: TeamGrenadeStripProps) {
@@ -27,7 +26,6 @@ export function TeamGrenadeStrip({ teams, grenades }: TeamGrenadeStripProps) {
               <th>Команда</th>
               <th>Осколочные</th>
               <th>Зажигательные</th>
-              <th>Бомбы</th>
               <th>Нож</th>
               <th>Zeus</th>
             </tr>
@@ -40,7 +38,6 @@ export function TeamGrenadeStrip({ teams, grenades }: TeamGrenadeStripProps) {
                   <td className="stats-table__player">{team.shortName}</td>
                   <td className="stats-table__proj">{formatCount(line.heTotal, line.heKills)}</td>
                   <td className="stats-table__proj">{formatCount(line.fireTotal, line.fireKills)}</td>
-                  <td className="stats-table__proj">{formatValue(line.bombPlants)}</td>
                   <td className="stats-table__proj">{formatCount(line.knifeTotal, line.knifeKills)}</td>
                   <td className="stats-table__proj">{formatCount(line.zeusTotal, line.zeusKills)}</td>
                 </tr>

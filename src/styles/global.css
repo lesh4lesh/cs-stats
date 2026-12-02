@@ -844,4 +844,23 @@ code {
   .side-toggle {
     align-self: flex-start;
   }
+
+  .table-wrap {
+    overflow-x: auto;
+  }
+
+  .table-wrap > .stats-table {
+    table-layout: auto;
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .table-wrap .stats-table th,
+  .table-wrap .stats-table td {
+    white-space: nowrap;
+  }
+
+  .stats-table--compact td:nth-child(n + 2) {
+    width: auto;
+  }
 }
