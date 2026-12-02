@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { PlayerMapStats, TeamRef } from '../types/stats';
 import { PlayerKillChart } from './PlayerKillChart';
 
@@ -81,48 +81,62 @@ export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTable
                   {rows.map((row) => {
                     const open = openId === row.player.id;
                     return (
-                    <tr
-                      key={row.player.id}
-                      className={open ? 'is-open' : undefined}
-                      onClick={() => setOpenId(open ? null : row.player.id)}
-                      onKeyDown={(event) => {
-                        if (event.key !== 'Enter' && event.key !== ' ') return;
-                        event.preventDefault();
-                        setOpenId(open ? null : row.player.id);
-                      }}
-                      tabIndex={0}
-                      role="button"
-                      aria-expanded={open}
-                    >
-                      <td className="stats-table__player">{row.player.name}</td>
-                      <td
-                        className={cellClass(
-                          row.projection?.kills,
-                          bestFor(team.id, 'kills'),
-                          bestFor(other.id, 'kills'),
-                        )}
-                      >
-                        {formatValue(row.projection?.kills)}
-                      </td>
-                      <td
-                        className={cellClass(
-                          row.projection?.awpKills,
-                          bestFor(team.id, 'awpKills'),
-                          bestFor(other.id, 'awpKills'),
-                        )}
-                      >
-                        {formatValue(row.projection?.awpKills)}
-                      </td>
-                      <td
-                        className={cellClass(
-                          row.projection?.headshots,
-                          bestFor(team.id, 'headshots'),
-                          bestFor(other.id, 'headshots'),
-                        )}
-                      >
-                        {formatValue(row.projection?.headshots)}
-                      </td>
-                    </tr>
+                      <Fragment key={row.player.id}>
+                        <tr
+                          className={open ? 'is-open' : undefined}
+                          onClick={() => setOpenId(open ? null : row.player.id)}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'Enter' && event.key !== ' ') return;
+                            event.preventDefault();
+                            setOpenId(open ? null : row.player.id);
+                          }}
+                          tabIndex={0}
+                          role="button"
+                          aria-expanded={open}
+                        >
+                          <td className="stats-table__player">{row.player.name}</td>
+                          <td
+                            className={cellClass(
+                              row.projection?.kills,
+                              bestFor(team.id, 'kills'),
+                              bestFor(other.id, 'kills'),
+                            )}
+                          >
+                            {formatValue(row.projection?.kills)}
+                          </td>
+                          <td
+                            className={cellClass(
+                              row.projection?.awpKills,
+                              bestFor(team.id, 'awpKills'),
+                              bestFor(other.id, 'awpKills'),
+                            )}
+                          >
+                            {formatValue(row.projection?.awpKills)}
+                          </td>
+                          <td
+                            className={cellClass(
+                              row.projection?.headshots,
+                              bestFor(team.id, 'headshots'),
+                              bestFor(other.id, 'headshots'),
+                            )}
+                          >
+                            {formatValue(row.projection?.headshots)}
+                          </td>
+                        </tr>
+                        {open ? (
+                          <tr className="stats-table__chart-row">
+                            <td colSpan={4} className="stats-table__chart">
+                              <div className="stats-table__chart-fit">
+                                <PlayerKillChart
+                                  playerName={row.player.name}
+                                  mapName={mapName}
+                                  points={row.recent ?? []}
+                                />
+                              </div>
+                            </td>
+                          </tr>
+                        ) : null}
+                      </Fragment>
                     );
                   })}
                 </tbody>
@@ -131,13 +145,6 @@ export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTable
           );
         })}
       </div>
-      {openId ? (
-        <PlayerKillChart
-          playerName={sorted.find((row) => row.player.id === openId)?.player.name ?? ''}
-          mapName={mapName}
-          points={sorted.find((row) => row.player.id === openId)?.recent ?? []}
-        />
-      ) : null}
       <p className="table-legend">
         Прогноз на карту целиком: среднее по последним 5 таким же картам без овертайма.
       </p>

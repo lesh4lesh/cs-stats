@@ -728,6 +728,25 @@ code {
   background: rgba(183, 243, 91, 0.08);
 }
 
+.stats-table tbody tr.stats-table__chart-row:hover {
+  background: transparent;
+}
+
+.table-wrap .stats-table td.stats-table__chart {
+  padding: 0.15rem 0.35rem 0.45rem;
+  white-space: normal;
+  border-bottom: 1px solid var(--line);
+}
+
+.stats-table__chart-fit {
+  width: 0;
+  min-width: 100%;
+}
+
+.stats-table__chart .kill-chart {
+  margin-top: 0;
+}
+
 .kill-chart {
   margin-top: 0.55rem;
   padding: 0.7rem 0.8rem 0.55rem;
