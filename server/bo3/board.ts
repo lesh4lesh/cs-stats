@@ -1092,13 +1092,11 @@ function pickLabel(
     const name = item.maps?.map_name || item.maps?.name || '';
     return key !== '' && mapKey(name) === key;
   });
-  if (!row) return undefined;
-  if (row.choice_type === MAP_LEFT) return 'дек';
+  if (!row || row.choice_type === MAP_LEFT) return undefined;
   const teamId = row.team_id ?? row.teams?.id ?? 0;
-  if (teamId === team1Id) return `пик ${teams[0].name}`;
-  if (teamId === team2Id) return `пик ${teams[1].name}`;
-  const fallback = row.teams?.name || row.teams?.acronym;
-  return fallback ? `пик ${fallback}` : undefined;
+  if (teamId === team1Id) return teams[0].name;
+  if (teamId === team2Id) return teams[1].name;
+  return row.teams?.name || row.teams?.acronym || undefined;
 }
 
 function vetoCount(match: Bo3Match): number {

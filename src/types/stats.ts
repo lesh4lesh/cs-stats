@@ -156,7 +156,7 @@ export interface MapStats {
   forecastOnly?: boolean;
   /** Veto order of a map that is in this series. Map 1 is the first pick. */
   seriesNumber?: number;
-  /** Whose pick this map is, once the veto is known. "дек" is the leftover map. */
+  /** Team that picked this map, once the veto is known. The leftover map has no label. */
   pickLabel?: string;
   /**
    * Team-wide HE and incendiary/molotov kill forecasts for this map.
