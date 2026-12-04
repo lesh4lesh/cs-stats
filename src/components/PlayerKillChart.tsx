@@ -136,7 +136,7 @@ export function PlayerKillChart({ playerName, mapName, points }: PlayerKillChart
           </p>
         ) : null}
       </div>
-      <p className="kill-chart__note">Последние карты на {mapName} без овертайма, слева старше.</p>
+      <p className="kill-chart__note">Последние карты команды на {mapName} без овертайма, слева старше.</p>
     </div>
   );
 }

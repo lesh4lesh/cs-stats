@@ -146,7 +146,7 @@ export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTable
         })}
       </div>
       <p className="table-legend">
-        Прогноз на карту целиком: среднее по последним 5 таким же картам без овертайма.
+        Прогноз на карту целиком: среднее по последним 7 картам команды без овертайма.
       </p>
     </section>
   );

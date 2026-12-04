@@ -51,7 +51,7 @@ export interface MapPlayerTotals {
 
 /** Mean of recent regulation maps on the same map. */
 export interface MapPlayerProjection extends MapPlayerTotals {
-  /** How many non-overtime maps went into the mean. At most 5. */
+  /** How many non-overtime maps went into the mean. At most 7. */
   mapsUsed: number;
 }
 
@@ -119,7 +119,7 @@ export interface TeamMapRecord {
   /** Wins divided by the sample, in percent. Null when the sample is empty. */
   winRate: number | null;
   wins: number;
-  /** How many maps went into the rate and the total. At most 5. */
+  /** How many maps went into the rate and the total. At most 7. */
   mapsUsed: number;
   /** Mean of both teams' round scores on those maps. */
   averageTotal: number | null;
