@@ -25,7 +25,7 @@ export default function App() {
             <span className="brand__name">STATS</span>
           </div>
           <p className="topbar__hint">
-            {view === 'main' ? 'Сейчас и на ближайшие сутки' : 'Средние значения по картам'}
+            {view === 'main' ? 'Сейчас и на ближайшие 3 дня' : 'Средние значения по картам'}
           </p>
         </nav>
 
@@ -56,7 +56,7 @@ export default function App() {
             <p className="empty-state">Загрузка матчей…</p>
           ) : null}
           {!isLoading && !error && matches.length === 0 && view === 'main' ? (
-            <p className="empty-state">На ближайшие сутки матчей нет.</p>
+            <p className="empty-state">На ближайшие 3 дня матчей нет.</p>
           ) : null}
           {view === 'maps' && !isLoading && !error ? <MapBoard rows={mapBoard} /> : null}
           {view === 'main' && selected ? (

@@ -21,7 +21,7 @@ import type {
 const API = 'https://api.bo3.gg/api/v1';
 const SNAPSHOT_URL = new URL('./snapshot.json', import.meta.url);
 const SNAPSHOT_MAX_AGE_MS = 6 * 60 * 60 * 1000;
-const SCHEDULE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const SCHEDULE_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 const START_GRACE_MS = 10 * 60 * 1000;
 const MAX_MATCHES = 30;
 const HISTORY_LIMIT = 80;

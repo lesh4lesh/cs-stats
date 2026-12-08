@@ -1,7 +1,7 @@
 import type { MatchStatus } from './types/stats';
 
-/** How far ahead the board looks for matches that have not started. */
-export const SCHEDULE_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** How far ahead the board looks for matches that have not started (3 days). */
+export const SCHEDULE_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 
 /**
  * Upcoming matches whose start has just passed stay on the board until
