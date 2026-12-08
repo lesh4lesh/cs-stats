@@ -1453,18 +1453,32 @@ export async function loadRealBoard(now = Date.now()): Promise<LiveMatch[]> {
   }
 }
 
-async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
-  const page = await bo3Get<Page<Bo3Match>>('matches', {
-    scope: 'widget-matches',
-    'page[offset]': 0,
-    'page[limit]': 40,
-    sort: 'start_date',
-    'filter[matches.status][in]': 'current,upcoming',
-    'filter[matches.discipline_id][eq]': 1,
-    with: 'teams,tournament,games',
-  });
+async function loadScheduledMatches(now: number): Promise<Bo3Match[]> {
+  const rows: Bo3Match[] = [];
+  const limit = 40;
+  const windowEnd = now + SCHEDULE_WINDOW_MS;
+  for (let offset = 0; offset < 400; offset += limit) {
+    const page = await bo3Get<Page<Bo3Match>>('matches', {
+      scope: 'widget-matches',
+      'page[offset]': offset,
+      'page[limit]': limit,
+      sort: 'start_date',
+      'filter[matches.status][in]': 'current,upcoming',
+      'filter[matches.discipline_id][eq]': 1,
+      with: 'teams,tournament,games',
+    });
+    const batch = page.results ?? [];
+    if (batch.length === 0) break;
+    rows.push(...batch);
+    const lastStart = Date.parse(batch[batch.length - 1]?.start_date ?? '');
+    if (Number.isFinite(lastStart) && lastStart > windowEnd) break;
+    if (batch.length < limit) break;
+  }
+  return rows;
+}
 
-  const selected = (page.results ?? [])
+async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
+  const selected = (await loadScheduledMatches(now))
     .filter(
       (match) =>
         match.team1?.name &&
