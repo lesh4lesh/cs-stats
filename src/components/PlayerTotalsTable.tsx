@@ -8,24 +8,27 @@ interface PlayerTotalsTableProps {
   mapName: string;
 }
 
-function shownValue(value: number | null | undefined): number | null {
+type StatKey = 'kills' | 'awpKills' | 'headshots' | 'adr' | 'kd';
+
+function shownValue(value: number | null | undefined, key: StatKey = 'kills'): number | null {
   if (value == null) return null;
-  return Math.round(value * 10) / 10;
+  const factor = key === 'kd' ? 100 : 10;
+  return Math.round(value * factor) / factor;
 }
 
-function formatValue(value: number | null | undefined): string {
-  const shown = shownValue(value);
+function formatValue(value: number | null | undefined, key: StatKey = 'kills'): string {
+  const shown = shownValue(value, key);
   if (shown == null) return '—';
+  if (key === 'kd') return shown.toFixed(2);
+  if (key === 'adr') return shown.toFixed(1);
   return Number.isInteger(shown) ? String(shown) : shown.toFixed(1);
 }
-
-type StatKey = 'kills' | 'awpKills' | 'headshots';
 
 function teamBest(players: PlayerMapStats[], teamId: string, key: StatKey): number | null {
   let best: number | null = null;
   for (const row of players) {
     if (row.player.teamId !== teamId) continue;
-    const value = shownValue(row.projection?.[key]);
+    const value = shownValue(row.projection?.[key], key);
     if (value == null) continue;
     if (best == null || value > best) best = value;
   }
@@ -36,8 +39,9 @@ function cellClass(
   value: number | null | undefined,
   ownBest: number | null,
   otherBest: number | null,
+  key: StatKey = 'kills',
 ): string {
-  const shown = shownValue(value);
+  const shown = shownValue(value, key);
   if (shown == null || shown === 0 || ownBest == null || ownBest === 0 || shown !== ownBest) {
     return 'stats-table__proj';
   }
@@ -75,6 +79,8 @@ export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTable
                     <th title="Среднее убийств по последним картам без овертайма">K</th>
                     <th title="Среднее убийств с AWP">AWP</th>
                     <th title="Среднее хедшотов">HS</th>
+                    <th title="Средний урон за раунд">ADR</th>
+                    <th title="Среднее отношение убийств к смертям">KD</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -100,32 +106,55 @@ export function PlayerTotalsTable({ players, teams, mapName }: PlayerTotalsTable
                               row.projection?.kills,
                               bestFor(team.id, 'kills'),
                               bestFor(other.id, 'kills'),
+                              'kills',
                             )}
                           >
-                            {formatValue(row.projection?.kills)}
+                            {formatValue(row.projection?.kills, 'kills')}
                           </td>
                           <td
                             className={cellClass(
                               row.projection?.awpKills,
                               bestFor(team.id, 'awpKills'),
                               bestFor(other.id, 'awpKills'),
+                              'awpKills',
                             )}
                           >
-                            {formatValue(row.projection?.awpKills)}
+                            {formatValue(row.projection?.awpKills, 'awpKills')}
                           </td>
                           <td
                             className={cellClass(
                               row.projection?.headshots,
                               bestFor(team.id, 'headshots'),
                               bestFor(other.id, 'headshots'),
+                              'headshots',
                             )}
                           >
-                            {formatValue(row.projection?.headshots)}
+                            {formatValue(row.projection?.headshots, 'headshots')}
+                          </td>
+                          <td
+                            className={cellClass(
+                              row.projection?.adr,
+                              bestFor(team.id, 'adr'),
+                              bestFor(other.id, 'adr'),
+                              'adr',
+                            )}
+                          >
+                            {formatValue(row.projection?.adr, 'adr')}
+                          </td>
+                          <td
+                            className={cellClass(
+                              row.projection?.kd,
+                              bestFor(team.id, 'kd'),
+                              bestFor(other.id, 'kd'),
+                              'kd',
+                            )}
+                          >
+                            {formatValue(row.projection?.kd, 'kd')}
                           </td>
                         </tr>
                         {open ? (
                           <tr className="stats-table__chart-row">
-                            <td colSpan={4} className="stats-table__chart">
+                            <td colSpan={6} className="stats-table__chart">
                               <div className="stats-table__chart-fit">
                                 <PlayerKillChart
                                   playerName={row.player.name}

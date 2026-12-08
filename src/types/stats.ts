@@ -47,6 +47,10 @@ export interface MapPlayerTotals {
   kills: number | null;
   awpKills: number | null;
   headshots: number | null;
+  /** Average damage per round. */
+  adr: number | null;
+  /** Kills divided by deaths. */
+  kd: number | null;
 }
 
 /** Mean of recent regulation maps on the same map. */

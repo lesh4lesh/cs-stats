@@ -116,6 +116,8 @@ interface Bo3Player {
 interface GeneralStat {
   kills?: number;
   headshots?: number;
+  death?: number;
+  damage?: number;
 }
 
 interface GeneralGame {
@@ -275,9 +277,10 @@ function grenadeKind(name: string | undefined): 'he' | 'fire' | null {
   return null;
 }
 
-function mean(values: number[]): number | null {
+function mean(values: number[], decimals = 1): number | null {
   if (values.length === 0) return null;
-  return Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10;
+  const factor = 10 ** decimals;
+  return Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * factor) / factor;
 }
 
 const historyCache = new Map<string, { at: number; data: PlayerHistory }>();
@@ -447,6 +450,21 @@ function sampleForTeam(
   return sample.length > 0 ? sample : regulationSample(history, mapName, exclude, scores);
 }
 
+function gameAdr(game: GeneralGame): number | null {
+  const damage = game.stats?.[0]?.damage;
+  const rounds = game.rounds_count ?? 0;
+  if (damage == null || rounds <= 0) return null;
+  return damage / rounds;
+}
+
+function gameKd(game: GeneralGame): number | null {
+  const kills = game.stats?.[0]?.kills;
+  const death = game.stats?.[0]?.death;
+  if (kills == null || death == null) return null;
+  if (death === 0) return kills;
+  return kills / death;
+}
+
 function projectionFor(
   history: PlayerHistory,
   mapName: string,
@@ -458,10 +476,14 @@ function projectionFor(
   const kills = sample.map((game) => game.stats?.[0]?.kills ?? 0);
   const headshots = sample.map((game) => game.stats?.[0]?.headshots ?? 0);
   const awp = sample.map((game) => history.awpByGame.get(game.game_id) ?? 0);
+  const adr = sample.map(gameAdr).filter((value): value is number => value != null);
+  const kd = sample.map(gameKd).filter((value): value is number => value != null);
   return {
     kills: mean(kills),
     headshots: mean(headshots),
     awpKills: mean(awp),
+    adr: mean(adr),
+    kd: mean(kd, 2),
     mapsUsed: sample.length,
   };
 }
@@ -671,6 +693,8 @@ function actualFor(history: PlayerHistory, gameId: number, status: MatchStatus):
     kills: stat.kills ?? 0,
     headshots: stat.headshots ?? 0,
     awpKills: history.awpByGame.get(gameId) ?? 0,
+    adr: gameAdr(game),
+    kd: gameKd(game),
   };
 }
 
@@ -874,6 +898,9 @@ function isZeusWeapon(line: WeaponStatLine): boolean {
 interface GamePlayerStatRow {
   kills?: number;
   headshots?: number;
+  death?: number;
+  damage?: number;
+  adr?: number;
   clan_name?: string;
   enemy_clan_name?: string;
   steam_profile?: {
@@ -918,7 +945,14 @@ async function fillMissingPlayerGames(
         game_begin_at: appearance?.playedAt || undefined,
         enemy_team_name: row.enemy_clan_name || appearance?.opponent,
         rounds_count: rounds || undefined,
-        stats: [{ kills: row.kills ?? 0, headshots: row.headshots ?? 0 }],
+        stats: [
+          {
+            kills: row.kills ?? 0,
+            headshots: row.headshots ?? 0,
+            death: row.death,
+            damage: row.damage ?? (row.adr != null && rounds > 0 ? row.adr * rounds : undefined),
+          },
+        ],
       });
     }
   });
