@@ -432,16 +432,16 @@ function sampleForTeam(
   mapName: string,
   exclude: Set<number>,
   scores: Map<number, GameScore>,
-  teamGameIds: number[],
+  teamGames: TeamMapAppearance[],
 ): GeneralGame[] {
-  if (teamGameIds.length === 0) return regulationSample(history, mapName, exclude, scores);
+  if (teamGames.length === 0) return regulationSample(history, mapName, exclude, scores);
   const byId = new Map(history.general.map((game) => [game.game_id, game]));
   const sample: GeneralGame[] = [];
-  for (const id of teamGameIds) {
-    const game = byId.get(id);
+  for (const appearance of teamGames) {
+    const game = byId.get(appearance.gameId);
     if (!game) continue;
     if ((game.rounds_count ?? 0) < MIN_ROUNDS) continue;
-    if (isOvertime(scores.get(id), game.rounds_count ?? 0)) continue;
+    if (isOvertime(scores.get(appearance.gameId), game.rounds_count ?? 0)) continue;
     sample.push(game);
   }
   return sample.length > 0 ? sample : regulationSample(history, mapName, exclude, scores);
@@ -452,9 +452,9 @@ function projectionFor(
   mapName: string,
   exclude: Set<number>,
   scores: Map<number, GameScore>,
-  teamGameIds: number[] = [],
+  teamGames: TeamMapAppearance[] = [],
 ): MapPlayerProjection {
-  const sample = sampleForTeam(history, mapName, exclude, scores, teamGameIds);
+  const sample = sampleForTeam(history, mapName, exclude, scores, teamGames);
   const kills = sample.map((game) => game.stats?.[0]?.kills ?? 0);
   const headshots = sample.map((game) => game.stats?.[0]?.headshots ?? 0);
   const awp = sample.map((game) => history.awpByGame.get(game.game_id) ?? 0);
@@ -471,18 +471,36 @@ function recentPoints(
   mapName: string,
   exclude: Set<number>,
   scores: Map<number, GameScore>,
-  teamGameIds: number[] = [],
+  teamGames: TeamMapAppearance[] = [],
 ): PlayerRecentPoint[] {
-  return sampleForTeam(history, mapName, exclude, scores, teamGameIds)
-    .slice()
-    .reverse()
-    .map((game) => ({
-      opponent: game.enemy_team_name?.trim() || 'Соперник',
-      playedAt: game.game_begin_at ?? '',
+  if (teamGames.length === 0) {
+    return sampleForTeam(history, mapName, exclude, scores, [])
+      .slice()
+      .reverse()
+      .map((game) => ({
+        opponent: game.enemy_team_name?.trim() || 'Соперник',
+        playedAt: game.game_begin_at ?? '',
+        kills: game.stats?.[0]?.kills ?? 0,
+        awpKills: history.awpByGame.get(game.game_id) ?? 0,
+        headshots: game.stats?.[0]?.headshots ?? 0,
+      }));
+  }
+  const byId = new Map(history.general.map((game) => [game.game_id, game]));
+  const points: PlayerRecentPoint[] = [];
+  for (const appearance of [...teamGames].reverse()) {
+    const game = byId.get(appearance.gameId);
+    if (!game) continue;
+    points.push({
+      opponent: game.enemy_team_name?.trim() || appearance.opponent || 'Соперник',
+      playedAt: game.game_begin_at || appearance.playedAt,
       kills: game.stats?.[0]?.kills ?? 0,
-      awpKills: history.awpByGame.get(game.game_id) ?? 0,
+      awpKills: history.awpByGame.get(appearance.gameId) ?? 0,
       headshots: game.stats?.[0]?.headshots ?? 0,
-    }));
+    });
+  }
+  return points.length > 0
+    ? points
+    : recentPoints(history, mapName, exclude, scores, []);
 }
 
 const EMPTY_HISTORY: PlayerHistory = {
@@ -498,7 +516,7 @@ function teamGrenades(
   mapName: string,
   exclude: Set<number>,
   scores: Map<number, GameScore>,
-  teamGameIds: number[] = [],
+  teamGames: TeamMapAppearance[] = [],
 ): TeamGrenadeTotals {
   let he = 0;
   let fire = 0;
@@ -509,7 +527,7 @@ function teamGrenades(
   for (const player of roster) {
     const history = histories.get(player.slug);
     if (!history) continue;
-    const sample = sampleForTeam(history, mapName, exclude, scores, teamGameIds);
+    const sample = sampleForTeam(history, mapName, exclude, scores, teamGames);
     if (sample.length === 0) continue;
     const heValues = sample.map((game) => history.heByGame.get(game.game_id) ?? 0);
     const fireValues = sample.map((game) => history.fireByGame.get(game.game_id) ?? 0);
@@ -853,6 +871,60 @@ function isZeusWeapon(line: WeaponStatLine): boolean {
   return slug.includes('zeus') || name.includes('zeus') || slug.includes('taser') || name.includes('taser');
 }
 
+interface GamePlayerStatRow {
+  kills?: number;
+  headshots?: number;
+  clan_name?: string;
+  enemy_clan_name?: string;
+  steam_profile?: {
+    nickname?: string;
+    player?: { slug?: string; nickname?: string };
+  };
+}
+
+/**
+ * Player history from BO3 stops around the last 30 maps. Team samples go further back,
+ * so fill gaps from the per-game players_stats feed.
+ */
+async function fillMissingPlayerGames(
+  games: TeamMapAppearance[],
+  histories: Map<string, PlayerHistory>,
+  scores: Map<number, GameScore>,
+): Promise<void> {
+  const needed = [...new Set(games.map((game) => game.gameId))].filter((gameId) => {
+    for (const history of histories.values()) {
+      if (!history.general.some((game) => game.game_id === gameId)) return true;
+    }
+    return false;
+  });
+  if (needed.length === 0) return;
+
+  const byId = new Map(games.map((game) => [game.gameId, game]));
+  await mapPool(needed, 3, async (gameId) => {
+    const rows = await bo3Get<GamePlayerStatRow[]>(`games/${gameId}/players_stats`).catch(
+      () => [] as GamePlayerStatRow[],
+    );
+    const score = scores.get(gameId);
+    const appearance = byId.get(gameId);
+    const rounds = score ? score.hi + score.lo : 0;
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const slug = row.steam_profile?.player?.slug;
+      if (!slug) continue;
+      const history = histories.get(slug);
+      if (!history || history.general.some((game) => game.game_id === gameId)) continue;
+      history.general.push({
+        game_id: gameId,
+        game_map_name: score?.mapName || appearance?.mapKey,
+        game_begin_at: appearance?.playedAt || undefined,
+        enemy_team_name: row.enemy_clan_name || appearance?.opponent,
+        rounds_count: rounds || undefined,
+        stats: [{ kills: row.kills ?? 0, headshots: row.headshots ?? 0 }],
+      });
+    }
+  });
+  console.log(`[bo3] filled player maps for ${needed.length} game(s)`);
+}
+
 async function loadWeaponKills(ids: number[]): Promise<Map<number, ClanWeapons[]>> {
   const weapons = new Map<number, ClanWeapons[]>();
   const unique = [...new Set(ids)];
@@ -1182,10 +1254,8 @@ function buildMaps(
     name: team?.name ?? '',
     slug: team?.slug ?? '',
   });
-  const sampleIdsFor = (mapName: string, teamId: number, team: Bo3Team | null | undefined) =>
-    regulationAppearances(teamMaps.get(teamId) ?? [], mapName, exclude, scores, teamSide(teamId, team)).map(
-      (game) => game.gameId,
-    );
+  const sampleGamesFor = (mapName: string, teamId: number, team: Bo3Team | null | undefined) =>
+    regulationAppearances(teamMaps.get(teamId) ?? [], mapName, exclude, scores, teamSide(teamId, team));
   const formFor = (mapName: string): [TeamMapRecord, TeamMapRecord] => [
     teamRecord(teamMaps.get(team1Id) ?? [], mapName, exclude, scores, pistols, sides, teamSide(team1Id, match.team1)),
     teamRecord(teamMaps.get(team2Id) ?? [], mapName, exclude, scores, pistols, sides, teamSide(team2Id, match.team2)),
@@ -1193,19 +1263,19 @@ function buildMaps(
   let liveAssigned = match.status !== 'current';
 
   const rowsFor = (mapName: string, gameId: number | null, status: MatchStatus): PlayerMapStats[] => {
-    const sampleIds: [number[], number[]] = [
-      sampleIdsFor(mapName, team1Id, match.team1),
-      sampleIdsFor(mapName, team2Id, match.team2),
+    const sampleGames: [TeamMapAppearance[], TeamMapAppearance[]] = [
+      sampleGamesFor(mapName, team1Id, match.team1),
+      sampleGamesFor(mapName, team2Id, match.team2),
     ];
     return rosters.flatMap((roster, index) =>
       roster.map((player) => {
         const history = histories.get(player.slug) ?? EMPTY_HISTORY;
-        const teamGameIds = sampleIds[index]!;
+        const teamGames = sampleGames[index]!;
         const row: PlayerMapStats = {
           player: { id: player.slug, name: player.nickname, teamId: teams[index]!.id },
           bySide: { CT: emptySide(), T: emptySide() },
-          projection: projectionFor(history, mapName, exclude, scores, teamGameIds),
-          recent: recentPoints(history, mapName, exclude, scores, teamGameIds),
+          projection: projectionFor(history, mapName, exclude, scores, teamGames),
+          recent: recentPoints(history, mapName, exclude, scores, teamGames),
         };
         if (gameId != null && status !== 'upcoming') {
           const actual = actualFor(history, gameId, status);
@@ -1242,7 +1312,7 @@ function buildMaps(
             game.map_name ?? '',
             exclude,
             scores,
-            sampleIdsFor(game.map_name ?? '', team1Id, match.team1),
+            sampleGamesFor(game.map_name ?? '', team1Id, match.team1),
           ),
           ...specialFor(game.map_name ?? '', team1Id, match.team1),
         },
@@ -1253,7 +1323,7 @@ function buildMaps(
             game.map_name ?? '',
             exclude,
             scores,
-            sampleIdsFor(game.map_name ?? '', team2Id, match.team2),
+            sampleGamesFor(game.map_name ?? '', team2Id, match.team2),
           ),
           ...specialFor(game.map_name ?? '', team2Id, match.team2),
         },
@@ -1283,11 +1353,11 @@ function buildMaps(
     ],
     grenades: [
       {
-        ...teamGrenades(rosters[0], histories, key, exclude, scores, sampleIdsFor(key, team1Id, match.team1)),
+        ...teamGrenades(rosters[0], histories, key, exclude, scores, sampleGamesFor(key, team1Id, match.team1)),
         ...specialFor(key, team1Id, match.team1),
       },
       {
-        ...teamGrenades(rosters[1], histories, key, exclude, scores, sampleIdsFor(key, team2Id, match.team2)),
+        ...teamGrenades(rosters[1], histories, key, exclude, scores, sampleGamesFor(key, team2Id, match.team2)),
         ...specialFor(key, team2Id, match.team2),
       },
     ],
@@ -1446,6 +1516,19 @@ async function loadLiveBoard(now: number): Promise<LiveMatch[]> {
   for (const [teamId, games] of teamMaps) {
     teamMaps.set(teamId, applyRealMaps(games, scores));
   }
+  const sampleAppearances: TeamMapAppearance[] = [];
+  for (const match of selected) {
+    const exclude = new Set((match.games ?? []).map((game) => game.id));
+    for (const team of [match.team1, match.team2]) {
+      if (!team) continue;
+      const side = { id: team.id, name: team.name, slug: team.slug };
+      const games = teamMaps.get(team.id) ?? [];
+      for (const key of MAP_POOL) {
+        sampleAppearances.push(...regulationAppearances(games, key, exclude, scores, side));
+      }
+    }
+  }
+  await fillMissingPlayerGames(sampleAppearances, histories, scores);
   const pistolIds: number[] = [];
   for (const [teamId, games] of teamMaps) {
     const team = teamsById.get(teamId);
